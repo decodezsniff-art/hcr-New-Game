@@ -120,16 +120,20 @@ restart_all() {
 }
 
 show_active_ports_main() {
-  local active
-  active=$(ss -ltnpH 2>/dev/null | awk '
-    /users:\(\("hcr-server/ {print}
-    /users:\(\("hcr-/ {print}
-  ' || true)
-  if [[ -n "$active" ]]; then
-    printf '%b\n' "${VERDE}PUERTOS HCR ACTIVOS:${RESET}"
-    printf '%b\n' "${CIAN}${active}${RESET}"
+  local active_ports port
+  active_ports=$(ss -ltnpH 2>/dev/null | awk '
+    /users:\(\("hcr-server/ || /users:\(\("hcr-/ {
+      address = $4
+      sub(/^.*:/, "", address)
+      print address
+    }
+  ' | sort -n -u || true)
+  if [[ -n "$active_ports" ]]; then
+    while IFS= read -r port; do
+      [[ -n "$port" ]] && printf '%b\n' "${VERDE}Puerto ${port} activo${RESET}"
+    done <<< "$active_ports"
   else
-    printf '%b\n' "${ROJO}PUERTOS HCR ACTIVOS: ninguno${RESET}"
+    printf '%b\n' "${ROJO}No hay puertos HCR activos.${RESET}"
   fi
 }
 
@@ -167,7 +171,6 @@ while true; do
   printf '%b\n' "${BRAN} 0) Salir${RESET}"
   bar
   show_active_ports_main
-  bar
   printf '%b' "${AMARILLO}Ingresa una opción: ${RESET}"
   read -r option
   case "$option" in
