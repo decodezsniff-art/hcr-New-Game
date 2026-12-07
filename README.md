@@ -44,7 +44,7 @@ sudo bash /tmp/hcr-install.sh --uninstall
 
 ## Menú interactivo
 
-El instalador incluye `hcr-menu`, un menú Bash con la paleta de colores del menú original. Permite configurar varios puertos, consultar estados, reiniciar servicios, revisar logs, detenerlos y desinstalar HCR:
+El instalador incluye `hcr-menu`, un menú Bash con la paleta de colores del menú original. Permite configurar varios puertos, consultar estados, mostrar solo los puertos activos, reiniciar servicios, revisar logs, detenerlos y desinstalar HCR:
 
 ```bash
 sudo hcr-menu
