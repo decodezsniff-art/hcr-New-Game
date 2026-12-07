@@ -119,30 +119,18 @@ restart_all() {
   pause_menu
 }
 
-active_ports_menu() {
-  header
-  printf '%b\n' "${AMARILLO}PUERTOS HCR ACTIVOS${RESET}"
-  bar
+show_active_ports_main() {
   local active
   active=$(ss -ltnpH 2>/dev/null | awk '
     /users:\(\("hcr-server/ {print}
     /users:\(\("hcr-/ {print}
   ' || true)
   if [[ -n "$active" ]]; then
-    printf '%b\n' "${VERDE}Puertos HCR escuchando actualmente:${RESET}"
+    printf '%b\n' "${VERDE}PUERTOS HCR ACTIVOS:${RESET}"
     printf '%b\n' "${CIAN}${active}${RESET}"
   else
-    printf '%b\n' "${ROJO}No hay puertos HCR activos o escuchando.${RESET}"
+    printf '%b\n' "${ROJO}PUERTOS HCR ACTIVOS: ninguno${RESET}"
   fi
-  printf '\n%b\n' "${BRAN}Servicios HCR activos:${RESET}"
-  local service
-  service=$(systemctl list-units --type=service --state=active --no-legend --no-pager 'hcr-*.service' 2>/dev/null || true)
-  if [[ -n "$service" ]]; then
-    printf '%b\n' "${VERDE}${service}${RESET}"
-  else
-    printf '%b\n' "${ROJO}Ninguno${RESET}"
-  fi
-  pause_menu
 }
 
 logs_menu() {
@@ -176,8 +164,9 @@ while true; do
   printf '%b\n' "${BRAN} 4) Ver registros de un puerto${RESET}"
   printf '%b\n' "${BRAN} 5) Detener todos los puertos${RESET}"
   printf '%b\n' "${BRAN} 6) Desinstalar HCR${RESET}"
-  printf '%b\n' "${BRAN} 7) Mostrar puertos activos${RESET}"
   printf '%b\n' "${BRAN} 0) Salir${RESET}"
+  bar
+  show_active_ports_main
   bar
   printf '%b' "${AMARILLO}Ingresa una opción: ${RESET}"
   read -r option
@@ -188,7 +177,6 @@ while true; do
     4) logs_menu ;;
     5) stop_all ;;
     6) uninstall_menu ;;
-    7) active_ports_menu ;;
     0) clear; exit 0 ;;
     *) printf '%b\n' "${ROJO}Opción inválida.${RESET}"; sleep 1 ;;
   esac
