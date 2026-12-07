@@ -162,6 +162,8 @@ uninstall_menu() {
 
 while true; do
   header
+  show_active_ports_main
+  printf '\n'
   printf '%b\n' "${BRAN} 1) Configurar o añadir varios puertos${RESET}"
   printf '%b\n' "${BRAN} 2) Ver estado de los servicios${RESET}"
   printf '%b\n' "${BRAN} 3) Reiniciar todos los servicios${RESET}"
@@ -170,7 +172,6 @@ while true; do
   printf '%b\n' "${BRAN} 6) Desinstalar HCR${RESET}"
   printf '%b\n' "${BRAN} 0) Salir${RESET}"
   bar
-  show_active_ports_main
   printf '%b' "${AMARILLO}Ingresa una opción: ${RESET}"
   read -r option
   case "$option" in
