@@ -78,6 +78,52 @@ service_transport() {
   sed -nE 's/.*--transport ([^ ]+).*/\1/p' "$unit" | head -n1
 }
 
+service_frame() {
+  local unit="/etc/systemd/system/$SERVICE"
+  [[ -f "$unit" ]] || { printf '16384'; return; }
+  sed -nE 's/.*--max-download-frame ([0-9]+).*/\1/p' "$unit" | head -n1
+}
+
+service_timeout() {
+  local unit="/etc/systemd/system/$SERVICE"
+  [[ -f "$unit" ]] || { printf '8s'; return; }
+  sed -nE 's/.*--download-poll-timeout ([^ ]+).*/\1/p' "$unit" | head -n1
+}
+
+service_tls_cert() {
+  local unit="/etc/systemd/system/$SERVICE"
+  [[ -f "$unit" ]] || return 0
+  sed -nE 's/.*--tls-cert ([^ ]+).*/\1/p' "$unit" | head -n1
+}
+
+service_tls_key() {
+  local unit="/etc/systemd/system/$SERVICE"
+  [[ -f "$unit" ]] || return 0
+  sed -nE 's/.*--tls-key ([^ ]+).*/\1/p' "$unit" | head -n1
+}
+
+reconfigure_with() {
+  local option="$1" value="$2"
+  if [[ -z "$INSTALL_SCRIPT" || ! -f "$INSTALL_SCRIPT" ]]; then
+    printf '%b\n' "${ROJO}No se encontró el instalador en /root/install.sh.${RESET}"
+    return 1
+  fi
+  local port transport target frame timeout cert key
+  port=$(service_port); port=${port:-8080}
+  transport=$(service_transport); transport=${transport:-plain}
+  target=$(service_target); target=${target:-127.0.0.1:22}
+  frame=$(service_frame); frame=${frame:-16384}
+  timeout=$(service_timeout); timeout=${timeout:-8s}
+  local -a args=(--port "$port" --transport "$transport" --target "$target" \
+    --max-download-frame "$frame" --download-poll-timeout "$timeout" "$option" "$value")
+  if [[ "$transport" != plain ]]; then
+    cert=$(service_tls_cert); cert=${cert:-fullchain.pem}
+    key=$(service_tls_key); key=${key:-privkey.pem}
+    args+=(--tls-cert "$cert" --tls-key "$key")
+  fi
+  bash "$INSTALL_SCRIPT" "${args[@]}"
+}
+
 status_menu() {
   header
   printf '%b\n' "${AMARILLO}ESTADO DE HCR SERVER${RESET}"
@@ -88,6 +134,8 @@ status_menu() {
   printf '%b\n' "${BRAN}Puerto configurado: $(service_port || echo desconocido)${RESET}"
   printf '%b\n' "${BRAN}Transporte: $(service_transport || echo desconocido)${RESET}"
   printf '%b\n' "${BRAN}Destino: $(service_target || echo desconocido)${RESET}"
+  printf '%b\n' "${BRAN}Max download frame: $(service_frame)${RESET}"
+  printf '%b\n' "${BRAN}Download poll timeout: $(service_timeout)${RESET}"
   printf '\n%b\n' "${CIAN}Puertos escuchando:${RESET}"
   show_active_main
   pause_menu
@@ -132,6 +180,48 @@ configure_server() {
     printf '%b\n' "${VERDE}Configuración aplicada correctamente.${RESET}"
   else
     printf '%b\n' "${ROJO}No se pudo aplicar la configuración.${RESET}"
+  fi
+  pause_menu
+}
+
+configure_frame() {
+  header
+  printf '%b\n' "${AMARILLO}CONFIGURAR --max-download-frame${RESET}"
+  bar
+  local frame
+  printf '%b' "${BRAN}Tamaño máximo de frame en bytes [$(service_frame)]: ${RESET}"
+  read -r frame
+  frame=${frame:-$(service_frame)}
+  [[ "$frame" =~ ^[0-9]+$ && "$frame" -ge 1 && "$frame" -le 262140 ]] || {
+    printf '%b\n' "${ROJO}Valor inválido. Usa un número entre 1 y 262140.${RESET}"
+    pause_menu
+    return
+  }
+  if reconfigure_with --max-download-frame "$frame"; then
+    printf '%b\n' "${VERDE}--max-download-frame actualizado a ${frame}.${RESET}"
+  else
+    printf '%b\n' "${ROJO}No se pudo actualizar --max-download-frame.${RESET}"
+  fi
+  pause_menu
+}
+
+configure_timeout() {
+  header
+  printf '%b\n' "${AMARILLO}CONFIGURAR --download-poll-timeout${RESET}"
+  bar
+  local timeout
+  printf '%b' "${BRAN}Tiempo de espera, por ejemplo 8s [$(service_timeout)]: ${RESET}"
+  read -r timeout
+  timeout=${timeout:-$(service_timeout)}
+  [[ "$timeout" =~ ^[0-9]+(ms|s|m|h)?$ ]] || {
+    printf '%b\n' "${ROJO}Formato inválido. Usa valores como 500ms, 8s, 1m o 1h.${RESET}"
+    pause_menu
+    return
+  }
+  if reconfigure_with --download-poll-timeout "$timeout"; then
+    printf '%b\n' "${VERDE}--download-poll-timeout actualizado a ${timeout}.${RESET}"
+  else
+    printf '%b\n' "${ROJO}No se pudo actualizar --download-poll-timeout.${RESET}"
   fi
   pause_menu
 }
@@ -186,24 +276,28 @@ while true; do
   header
   show_active_main
   printf '\n%b\n' "${BRAN} 1) Configurar puerto, transporte y destino SSH${RESET}"
-  printf '%b\n' "${BRAN} 2) Ver estado de HCR Server${RESET}"
-  printf '%b\n' "${BRAN} 3) Iniciar HCR Server${RESET}"
-  printf '%b\n' "${BRAN} 4) Detener HCR Server${RESET}"
-  printf '%b\n' "${BRAN} 5) Reiniciar HCR Server${RESET}"
-  printf '%b\n' "${BRAN} 6) Ver registros${RESET}"
-  printf '%b\n' "${BRAN} 7) Desinstalar HCR Server${RESET}"
+  printf '%b\n' "${BRAN} 2) Configurar --max-download-frame${RESET}"
+  printf '%b\n' "${BRAN} 3) Configurar --download-poll-timeout${RESET}"
+  printf '%b\n' "${BRAN} 4) Ver estado de HCR Server${RESET}"
+  printf '%b\n' "${BRAN} 5) Iniciar HCR Server${RESET}"
+  printf '%b\n' "${BRAN} 6) Detener HCR Server${RESET}"
+  printf '%b\n' "${BRAN} 7) Reiniciar HCR Server${RESET}"
+  printf '%b\n' "${BRAN} 8) Ver registros${RESET}"
+  printf '%b\n' "${BRAN} 9) Desinstalar HCR Server${RESET}"
   printf '%b\n' "${BRAN} 0) Salir${RESET}"
   bar
   printf '%b' "${AMARILLO}Ingresa una opción: ${RESET}"
   read -r option
   case "$option" in
     1) configure_server ;;
-    2) status_menu ;;
-    3) start_server ;;
-    4) stop_server ;;
-    5) restart_server ;;
-    6) logs_menu ;;
-    7) uninstall_server ;;
+    2) configure_frame ;;
+    3) configure_timeout ;;
+    4) status_menu ;;
+    5) start_server ;;
+    6) stop_server ;;
+    7) restart_server ;;
+    8) logs_menu ;;
+    9) uninstall_server ;;
     0) clear; exit 0 ;;
     *) printf '%b\n' "${ROJO}Opción inválida.${RESET}"; sleep 1 ;;
   esac

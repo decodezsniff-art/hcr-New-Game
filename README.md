@@ -43,7 +43,7 @@ sudo bash install.sh --uninstall
 
 ## Menú interactivo
 
-El instalador instala `bin/hcr-menu` en `/usr/local/bin/hcr-menu` cuando ese archivo está presente. El menú es compatible con `hcr-server.service` y permite configurar un puerto, transporte, destino SSH, iniciar, detener, reiniciar, consultar registros y desinstalar el servicio:
+El instalador instala `bin/hcr-menu` en `/usr/local/bin/hcr-menu` cuando ese archivo está presente. El menú es compatible con `hcr-server.service` y permite configurar un puerto, transporte, destino SSH, `--max-download-frame`, `--download-poll-timeout`, iniciar, detener, reiniciar, consultar registros y desinstalar el servicio:
 
 ```bash
 sudo hcr-menu
