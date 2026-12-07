@@ -60,6 +60,49 @@ show_active_main() {
   fi
 }
 
+performance_status_main() {
+  local congestion qdisc
+  congestion=$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || echo desconocido)
+  qdisc=$(sysctl -n net.core.default_qdisc 2>/dev/null || echo desconocido)
+  if [[ "$congestion" == bbr && "$qdisc" == fq ]]; then
+    printf '%b\n' "${VERDE}High Performance (BBR + FQ): ACTIVO${RESET}"
+  else
+    printf '%b\n' "${ROJO}High Performance (BBR + FQ): INACTIVO${RESET}"
+    printf '%b\n' "${BRAN}Congestion: ${congestion} | Qdisc: ${qdisc}${RESET}"
+  fi
+}
+
+enable_performance() {
+  header
+  printf '%b\n' "${AMARILLO}ACTIVAR HIGH PERFORMANCE (BBR + FQ)${RESET}"
+  bar
+  modprobe tcp_bbr 2>/dev/null || true
+  printf '%s\n' tcp_bbr > /etc/modules-load.d/hcr-bbr.conf
+  cat > /etc/sysctl.d/99-hcr-performance.conf <<'EOF'
+net.core.default_qdisc=fq
+net.ipv4.tcp_congestion_control=bbr
+EOF
+  sysctl --system >/dev/null 2>&1 || true
+  if [[ "$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || true)" == bbr && "$(sysctl -n net.core.default_qdisc 2>/dev/null || true)" == fq ]]; then
+    printf '%b\n' "${VERDE}High Performance activado y guardado permanentemente.${RESET}"
+  else
+    printf '%b\n' "${ROJO}No se pudo activar BBR + FQ. Revisa si el kernel lo admite.${RESET}"
+  fi
+  pause_menu
+}
+
+disable_performance() {
+  header
+  printf '%b\n' "${AMARILLO}DESACTIVAR HIGH PERFORMANCE${RESET}"
+  bar
+  rm -f /etc/sysctl.d/99-hcr-performance.conf
+  rm -f /etc/modules-load.d/hcr-bbr.conf
+  sysctl -w net.ipv4.tcp_congestion_control=cubic >/dev/null 2>&1 || true
+  sysctl -w net.core.default_qdisc=fq_codel >/dev/null 2>&1 || true
+  printf '%b\n' "${CIAN}High Performance desactivado. Se restauró cubic + fq_codel cuando el kernel lo permitió.${RESET}"
+  pause_menu
+}
+
 service_port() {
   local unit="/etc/systemd/system/$SERVICE"
   [[ -f "$unit" ]] || return 0
@@ -361,6 +404,7 @@ uninstall_server() {
 while true; do
   header
   show_active_main
+  performance_status_main
   printf '\n%b\n' "${BRAN} 1) Configurar puerto, transporte y destino SSH${RESET}"
   printf '%b\n' "${BRAN} 2) Añadir otro puerto HCR${RESET}"
   printf '%b\n' "${BRAN} 3) Configurar --max-download-frame${RESET}"
@@ -371,6 +415,8 @@ while true; do
   printf '%b\n' "${BRAN} 8) Reiniciar HCR Server${RESET}"
   printf '%b\n' "${BRAN} 9) Ver registros${RESET}"
   printf '%b\n' "${BRAN} 10) Desinstalar HCR Server${RESET}"
+  printf '%b\n' "${BRAN} 11) Activar High Performance (BBR + FQ)${RESET}"
+  printf '%b\n' "${BRAN} 12) Desactivar High Performance${RESET}"
   printf '%b\n' "${BRAN} 0) Salir${RESET}"
   bar
   printf '%b' "${AMARILLO}Ingresa una opción: ${RESET}"
@@ -386,6 +432,8 @@ while true; do
     8) restart_server ;;
     9) logs_menu ;;
     10) uninstall_server ;;
+    11) enable_performance ;;
+    12) disable_performance ;;
     0) clear; exit 0 ;;
     *) printf '%b\n' "${ROJO}Opción inválida.${RESET}"; sleep 1 ;;
   esac

@@ -49,7 +49,7 @@ sudo bash install.sh --uninstall
 
 ## Menú interactivo
 
-El instalador instala `bin/hcr-menu` en `/usr/local/bin/hcr-menu` cuando ese archivo está presente. El menú es compatible con `hcr-server.service` y permite configurar un puerto, añadir otros puertos individualmente como `hcr-server-8080.service`, ajustar `--max-download-frame` y `--download-poll-timeout`, iniciar, detener, reiniciar, consultar registros y desinstalar el servicio:
+El instalador instala `bin/hcr-menu` en `/usr/local/bin/hcr-menu` cuando ese archivo está presente. El menú es compatible con `hcr-server.service` y permite configurar un puerto, añadir otros puertos individualmente como `hcr-server-8080.service`, ajustar `--max-download-frame` y `--download-poll-timeout`, activar o desactivar High Performance (BBR + FQ), iniciar, detener, reiniciar, consultar registros y desinstalar el servicio. El estado de BBR + FQ aparece en la parte superior del menú.
 
 ```bash
 sudo hcr-menu
