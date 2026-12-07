@@ -12,40 +12,40 @@ Componentes HCR extraídos de `decodezsniff-art/New-Game2`.
 
 Los binarios no incluyen código fuente y no han sido auditados completamente. El componente `hcr` puede crear un servicio systemd como `root`, escuchar en un puerto TCP y reenviar tráfico hacia un puerto SSH local. Revísalo en una máquina de prueba antes de usarlo en producción.
 
-El script admite varios puertos en una sola orden. Crea una unidad systemd independiente por cada puerto. Ejemplos:
+El controlador antiguo del repositorio admitía varios puertos, pero el instalador actual usa el instalador HCR adjunto y configura un solo servicio `hcr-server.service` por instalación.
 
 ```bash
-hcr --on
-hcr --on --port 80,8080,8443 --ssh 22
-hcr --off
+sudo bash install.sh --port 8080 --transport plain --target 127.0.0.1:22
+sudo bash install.sh --port 443 --transport tls --target 127.0.0.1:22 --tls-cert fullchain.pem --tls-key privkey.pem
+sudo bash install.sh --uninstall
 ```
 
 ## Instalador
 
-El instalador se puede ejecutar sin activar ningún puerto:
+El instalador requiere `bin/hcr-server` y permite configurar el puerto, transporte, destino SSH, TLS, límites y diagnósticos:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/decodezsniff-art/hcr-New-Game/main/install.sh -o /tmp/hcr-install.sh
-sudo bash /tmp/hcr-install.sh
+sudo bash install.sh --help
 ```
 
-Para instalar y activar varios puertos hacia SSH 22:
+Para instalar HCR en un puerto HTTP/SSH sin TLS:
 
 ```bash
-sudo bash /tmp/hcr-install.sh --ports 80,8080,8443 --ssh-port 22
+sudo bash install.sh --port 80 --transport plain --target 127.0.0.1:22
 ```
 
-El instalador no modifica el firewall. Para desinstalar los componentes que instaló:
+El instalador no modifica el firewall. Para desinstalar el servicio y conservar el binario y los certificados:
 
 ```bash
-sudo bash /tmp/hcr-install.sh --uninstall
+sudo bash install.sh --uninstall
 ```
 
 
 ## Menú interactivo
 
-El instalador incluye `hcr-menu`, un menú Bash con la paleta de colores del menú original. Permite configurar varios puertos, consultar estados, reiniciar servicios, revisar logs, detenerlos y desinstalar HCR. En la parte superior del menú principal, los puertos HCR activos aparecen con un formato sencillo, por ejemplo `Puerto 80 activo`:
+El instalador adjunto no instala el menú multi-puerto anterior. El servicio instalado se administra con systemd:
 
 ```bash
-sudo hcr-menu
+sudo systemctl status hcr-server.service --no-pager
+sudo journalctl -u hcr-server.service -n 50 --no-pager
 ```

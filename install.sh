@@ -1,158 +1,186 @@
-#!/bin/bash
+#!/usr/bin/env bash
 set -euo pipefail
 
-REPO="https://raw.githubusercontent.com/decodezsniff-art/hcr-New-Game/main"
-PREFIX="/usr/local"
-STATE_DIR="/etc/hcr-new-game"
-INSTALL_BIN="$PREFIX/lib/hcr-server"
-INSTALL_CTL="$PREFIX/bin/hcr"
-INSTALL_MENU="$PREFIX/bin/hcr-menu"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+BINARY_PATH="$SCRIPT_DIR/bin/hcr-server"
+UNIT_SOURCE_PATH="$SCRIPT_DIR/hcr-server.service"
+UNIT_LINK_PATH=/etc/systemd/system/hcr-server.service
+TLS_CERT_PATH=fullchain.pem
+TLS_KEY_PATH=privkey.pem
+ACTION=install
+PORT=8080
+TRANSPORT=auto
+TARGET=127.0.0.1:22
+SESSION_STATS_INTERVAL=0
+DIAGNOSTICS_INTERVAL=0
+DEFAULT_DOWNLOAD_FRAME=16384
+MAX_DOWNLOAD_FRAME="$DEFAULT_DOWNLOAD_FRAME"
+DOWNLOAD_POLL_TIMEOUT=8s
+MAX_CONNECTIONS=""
+MAX_SESSIONS=""
+MAX_SESSIONS_PER_IP=""
+TEMP_UNIT=""
+
+fail() {
+	echo "Error: $*" >&2
+	exit 1
+}
 
 usage() {
-  cat <<USAGE
-Uso:
-  $0                         Instalar HCR sin activarlo
-  $0 --ports 80,8080,8443   Instalar y activar esos puertos -> SSH 22
-  $0 --ports 80,8080 --ssh-port 22
-  $0 --uninstall             Detener y eliminar los componentes instalados
+	cat <<'EOF'
+HCR Server
 
-Opciones:
-  --ports LISTA              Puertos HCR separados por comas
-  --ssh-port PUERTO          Puerto SSH de destino (por defecto: 22)
-  --uninstall                Desinstalar servicios, script y binario
-  -h, --help                 Mostrar esta ayuda
+  sudo ./install.sh [options]
+  sudo ./install.sh --uninstall
+  ./install.sh --version
 
-El instalador no modifica el firewall. Configura los puertos por separado.
-USAGE
+  --port NUMBER                 Port (8080)
+  --transport auto|tls|plain     Transport (auto)
+  --target HOST:PORT            SSH server (127.0.0.1:22)
+  --tls-cert FILE               Certificate (fullchain.pem)
+  --tls-key FILE                Private key (privkey.pem)
+  --max-connections NUMBER      Request limit; 0 uses the server default
+  --max-sessions NUMBER         Session limit; 0 uses the server default
+  --max-sessions-per-ip NUMBER  Per-IP limit; 0 uses the server default
+  --session-stats-interval TIME Session stats, e.g. 10s; 0 turns them off
+  --diagnostics-interval TIME   Path diagnostics, 10s to 5m; 0 turns them off
+  --max-download-frame BYTES    Range: 1-262140 bytes. Default: 16384.
+  --download-poll-timeout TIME  Poll timeout (8s)
+  --uninstall                   Stop and remove the service link; keep files
+  --version, -version           Show the binary version
+  --help, -h                    Show help
+
+Keep bin/hcr-server in this repository. For auto/tls, also provide the TLS files.
+Relative TLS paths use this folder.
+Frames above 16384 bytes require updated HC. Frame values are checked before any service changes.
+Run again with all your options to change them; this restarts the service.
+Uninstall keeps the binary and certificates.
+EOF
 }
 
-require_root() {
-  if [[ "${EUID}" -ne 0 ]]; then
-    echo "Ejecuta este instalador como root o con sudo." >&2
-    exit 1
-  fi
+parse_args() {
+	local options_set=false
+	while [ "$#" -gt 0 ]; do
+		case "$1" in
+			-h|--help) usage; exit 0 ;;
+			--uninstall|--version|-version)
+				[ "$#" -eq 1 ] && [ "$options_set" = false ] || fail "Use $1 on its own."
+				if [ "$1" = --uninstall ]; then ACTION=uninstall; else ACTION=version; fi
+				return
+				;;
+		esac
+		[ "$#" -ge 2 ] && [ -n "$2" ] && [[ "$2" != --* ]] || fail "$1 needs a value."
+		[[ "$2" != *[[:space:]\"\'\\%\$]* ]] || fail "Unsupported characters in $1."
+		case "$1" in
+			--port) PORT="$2" ;;
+			--transport) TRANSPORT="$2" ;;
+			--target) TARGET="$2" ;;
+			--tls-cert) TLS_CERT_PATH="$2" ;;
+			--tls-key) TLS_KEY_PATH="$2" ;;
+			--max-connections) MAX_CONNECTIONS="$2" ;;
+			--max-sessions) MAX_SESSIONS="$2" ;;
+			--max-sessions-per-ip) MAX_SESSIONS_PER_IP="$2" ;;
+			--session-stats-interval) SESSION_STATS_INTERVAL="$2" ;;
+			--diagnostics-interval) DIAGNOSTICS_INTERVAL="$2" ;;
+			--max-download-frame) MAX_DOWNLOAD_FRAME="$2" ;;
+			--download-poll-timeout) DOWNLOAD_POLL_TIMEOUT="$2" ;;
+			*) fail "Unknown option: $1" ;;
+		esac
+		options_set=true
+		shift 2
+	done
 }
 
-valid_port() {
-  local port="$1"
-  [[ "$port" =~ ^[0-9]+$ ]] && (( port >= 1 && port <= 65535 ))
+normalize_frame_decimal() {
+	local value="$1" error_message="$2"
+	case "$value" in
+		""|*[!0-9]*) fail "$error_message" ;;
+	esac
+	while [ "${#value}" -gt 1 ] && [ "${value:0:1}" = 0 ]; do value="${value:1}"; done
+	if [ "${#value}" -gt 10 ] || [ "$value" -lt 1 ] || [ "$value" -gt 2147483647 ]; then
+		fail "$error_message"
+	fi
+	NORMALIZED_FRAME_DECIMAL="$value"
 }
 
-validate_ports() {
-  local list="$1"
-  [[ "$list" =~ ^[0-9]+(,[0-9]+)*$ ]] || {
-    echo "Lista de puertos inválida: $list" >&2
-    exit 1
-  }
-  declare -A seen=()
-  for port in ${list//,/ }; do
-    valid_port "$port" || { echo "Puerto fuera de rango: $port" >&2; exit 1; }
-    [[ -z "${seen[$port]:-}" ]] || { echo "Puerto repetido: $port" >&2; exit 1; }
-    seen[$port]=1
-  done
+validate_download_frame() {
+	local help_output
+	normalize_frame_decimal "$MAX_DOWNLOAD_FRAME" \
+		'--max-download-frame must be a whole number from 1 through 262140 bytes.'
+	MAX_DOWNLOAD_FRAME="$NORMALIZED_FRAME_DECIMAL"
+	[ "$MAX_DOWNLOAD_FRAME" -gt "$DEFAULT_DOWNLOAD_FRAME" ] || return 0
+	help_output="$($BINARY_PATH --help 2>&1)" || fail 'The binary could not report its download frame limit.'
+	[[ "$help_output" =~ frame\ range:\ 1-([0-9]+) ]] || \
+		fail 'The binary does not advertise support for larger download frames.'
+	normalize_frame_decimal "${BASH_REMATCH[1]}" 'The binary reported an invalid download frame limit.'
+	[ "$MAX_DOWNLOAD_FRAME" -le "$NORMALIZED_FRAME_DECIMAL" ] || \
+		fail "--max-download-frame exceeds the binary limit ($NORMALIZED_FRAME_DECIMAL)."
 }
 
-fetch() {
-  local url="$1" out="$2"
-  if command -v curl >/dev/null 2>&1; then
-    curl -fL --proto '=https' --tlsv1.2 --retry 2 --connect-timeout 10 --max-time 120 -o "$out" "$url"
-  elif command -v wget >/dev/null 2>&1; then
-    wget --https-only --timeout=20 --tries=3 -O "$out" "$url"
-  else
-    echo "Se necesita curl o wget para descargar los componentes." >&2
-    exit 1
-  fi
+render_unit() {
+	local args
+	args="--listen :$PORT --target $TARGET --transport $TRANSPORT"
+	if [ "$TRANSPORT" != plain ]; then args+=" --tls-cert $TLS_CERT_PATH --tls-key $TLS_KEY_PATH"; fi
+	args+=" --max-download-frame $MAX_DOWNLOAD_FRAME --download-poll-timeout $DOWNLOAD_POLL_TIMEOUT"
+	if [ "$SESSION_STATS_INTERVAL" != 0 ]; then args+=" --session-stats-interval $SESSION_STATS_INTERVAL"; fi
+	if [ -n "$MAX_CONNECTIONS" ]; then args+=" --max-connections $MAX_CONNECTIONS"; fi
+	if [ -n "$MAX_SESSIONS" ]; then args+=" --max-sessions $MAX_SESSIONS"; fi
+	if [ -n "$MAX_SESSIONS_PER_IP" ]; then args+=" --max-sessions-per-ip $MAX_SESSIONS_PER_IP"; fi
+	if [ "$DIAGNOSTICS_INTERVAL" != 0 ]; then args+=" --diagnostics-interval $DIAGNOSTICS_INTERVAL"; fi
+	TEMP_UNIT="$(mktemp "$SCRIPT_DIR/.hcr-server.XXXXXX.service")"
+	cat >"$TEMP_UNIT" <<EOF
+[Unit]
+Description=HCR relay
+After=network.target
+
+[Service]
+WorkingDirectory=$SCRIPT_DIR
+ExecStart=$BINARY_PATH $args
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target
+EOF
+	chmod 0644 "$TEMP_UNIT"
 }
 
-uninstall() {
-  echo "Deteniendo servicios HCR..."
-  systemctl disable --now hcr.service >/dev/null 2>&1 || true
-  for service_file in /etc/systemd/system/hcr-*.service; do
-    [[ -e "$service_file" ]] || continue
-    service="$(basename "$service_file" .service)"
-    systemctl disable --now "$service" >/dev/null 2>&1 || true
-    rm -f "$service_file"
-  done
-  rm -f /etc/systemd/system/hcr.service
-  systemctl daemon-reload
-  rm -f "$INSTALL_CTL" "$INSTALL_MENU" "$INSTALL_BIN"
-  rm -rf "$STATE_DIR"
-  echo "HCR desinstalado. No se modificó el firewall."
+install_service() {
+	[ -f "$BINARY_PATH" ] && [ -x "$BINARY_PATH" ] || fail "Place an executable bin/hcr-server in this repository."
+	validate_download_frame
+	if [[ "$TLS_CERT_PATH" != /* ]]; then TLS_CERT_PATH="$SCRIPT_DIR/${TLS_CERT_PATH#./}"; fi
+	if [[ "$TLS_KEY_PATH" != /* ]]; then TLS_KEY_PATH="$SCRIPT_DIR/${TLS_KEY_PATH#./}"; fi
+	if [ "$TRANSPORT" != plain ]; then
+		[ -f "$TLS_CERT_PATH" ] && [ -f "$TLS_KEY_PATH" ] || fail "TLS files are missing."
+	fi
+	render_unit
+	mv -fT -- "$TEMP_UNIT" "$UNIT_SOURCE_PATH"
+	TEMP_UNIT=""
+	ln -sfnT -- "$UNIT_SOURCE_PATH" "$UNIT_LINK_PATH"
+	systemctl daemon-reload
+	systemctl enable hcr-server.service
+	systemctl reset-failed hcr-server.service >/dev/null 2>&1 || true
+	systemctl restart hcr-server.service || fail "Start failed. Check journalctl -u hcr-server."
+	sleep 3
+	systemctl is-active --quiet hcr-server.service || fail "Service stopped. Check journalctl -u hcr-server."
+	echo "HCR Server installed on port $PORT ($TRANSPORT)."
 }
 
-require_root
-PORTS=""
-SSH_PORT="22"
-UNINSTALL=false
+uninstall_service() {
+	systemctl disable --now hcr-server.service
+	rm -f -- "$UNIT_LINK_PATH"
+	systemctl daemon-reload
+	echo "HCR Server uninstalled. Files kept in $SCRIPT_DIR"
+}
 
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --ports)
-      [[ -n "${2:-}" ]] || { echo "Falta el valor de --ports" >&2; exit 1; }
-      PORTS="$2"
-      shift 2
-      ;;
-    --ssh-port)
-      [[ -n "${2:-}" ]] || { echo "Falta el valor de --ssh-port" >&2; exit 1; }
-      SSH_PORT="$2"
-      shift 2
-      ;;
-    --uninstall)
-      UNINSTALL=true
-      shift
-      ;;
-    -h|--help)
-      usage
-      exit 0
-      ;;
-    *)
-      echo "Opción desconocida: $1" >&2
-      usage
-      exit 1
-      ;;
-  esac
-done
+main() {
+	trap 'if [ -n "$TEMP_UNIT" ]; then rm -f -- "$TEMP_UNIT"; fi' EXIT
+	parse_args "$@"
+	if [ "$ACTION" = version ]; then "$BINARY_PATH" -version; return; fi
+	[ "$(uname -s)" = Linux ] && [ "$(id -u)" -eq 0 ] || fail "Run as root on Linux."
+	command -v systemctl >/dev/null || fail "systemd is required."
+	[[ "$SCRIPT_DIR" != *[[:space:]\"\'\\%\$]* ]] || fail "Use a folder without spaces or special characters."
+	if [ "$ACTION" = uninstall ]; then uninstall_service; else install_service; fi
+}
 
-if $UNINSTALL; then
-  [[ -z "$PORTS" ]] || { echo "No combines --uninstall con --ports" >&2; exit 1; }
-  uninstall
-  exit 0
-fi
-
-valid_port "$SSH_PORT" || { echo "Puerto SSH fuera de rango: $SSH_PORT" >&2; exit 1; }
-[[ -z "$PORTS" ]] || validate_ports "$PORTS"
-
-TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TMP_DIR"' EXIT
-mkdir -p "$STATE_DIR" "$PREFIX/bin" "$PREFIX/lib"
-
-if [[ -f "$INSTALL_BIN" ]]; then
-  cp -a "$INSTALL_BIN" "$STATE_DIR/hcr-server.backup.$(date +%Y%m%d%H%M%S)"
-fi
-if [[ -f "$INSTALL_CTL" ]]; then
-  cp -a "$INSTALL_CTL" "$STATE_DIR/hcr.backup.$(date +%Y%m%d%H%M%S)"
-fi
-
-echo "Descargando hcr-server..."
-fetch "$REPO/bin/hcr-server" "$TMP_DIR/hcr-server"
-echo "Descargando controlador hcr..."
-fetch "$REPO/bin/hcr" "$TMP_DIR/hcr"
-echo "Descargando menú HCR..."
-fetch "$REPO/bin/hcr-menu" "$TMP_DIR/hcr-menu"
-
-install -m 0755 "$TMP_DIR/hcr-server" "$INSTALL_BIN"
-install -m 0755 "$TMP_DIR/hcr" "$INSTALL_CTL"
-install -m 0755 "$TMP_DIR/hcr-menu" "$INSTALL_MENU"
-printf '%s\n' "$REPO" > "$STATE_DIR/source"
-printf '%s\n' "Instalado: $(date -Is)" > "$STATE_DIR/installed-at"
-
-if [[ -n "$PORTS" ]]; then
-  echo "Activando puertos: $PORTS -> SSH $SSH_PORT"
-  "$INSTALL_CTL" --on --port "$PORTS" --ssh "$SSH_PORT"
-else
-  echo "HCR instalado pero no activado. Para activarlo:"
-  echo "  hcr --on --port 80,8080,8443 --ssh 22"
-  echo "  hcr-menu"
-fi
-
-echo "Instalación completada. No se modificó el firewall."
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then main "$@"; fi
