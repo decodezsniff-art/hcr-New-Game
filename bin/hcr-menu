@@ -3,6 +3,7 @@ set -u
 
 SERVICE="hcr-server.service"
 INSTALL_SCRIPT="${HCR_INSTALL_SCRIPT:-}"
+DEFAULTS_FILE=/etc/hcr-server-defaults.conf
 
 if [[ "${EUID}" -ne 0 ]]; then
   echo "Ejecuta el menú como root: sudo hcr-menu"
@@ -121,16 +122,36 @@ service_transport() {
   sed -nE 's/.*--transport ([^ ]+).*/\1/p' "$unit" | head -n1
 }
 
+default_value() {
+  local key="$1" fallback="$2" value
+  value=$(sed -nE "s/^${key}=//p" "$DEFAULTS_FILE" 2>/dev/null | head -n1)
+  printf '%s' "${value:-$fallback}"
+}
+
 service_frame() {
-  local unit="/etc/systemd/system/$SERVICE"
-  [[ -f "$unit" ]] || { printf '16384'; return; }
-  sed -nE 's/.*--max-download-frame ([0-9]+).*/\1/p' "$unit" | head -n1
+  local unit="/etc/systemd/system/$SERVICE" value
+  value=$(sed -nE 's/.*--max-download-frame ([0-9]+).*/\1/p' "$unit" 2>/dev/null | head -n1)
+  printf '%s' "${value:-$(default_value HCR_MAX_DOWNLOAD_FRAME 16384)}"
 }
 
 service_timeout() {
-  local unit="/etc/systemd/system/$SERVICE"
-  [[ -f "$unit" ]] || { printf '8s'; return; }
-  sed -nE 's/.*--download-poll-timeout ([^ ]+).*/\1/p' "$unit" | head -n1
+  local unit="/etc/systemd/system/$SERVICE" value
+  value=$(sed -nE 's/.*--download-poll-timeout ([^ ]+).*/\1/p' "$unit" 2>/dev/null | head -n1)
+  printf '%s' "${value:-$(default_value HCR_DOWNLOAD_POLL_TIMEOUT 8s)}"
+}
+
+save_download_default() {
+  local key="$1" value="$2" frame timeout
+  frame=$(default_value HCR_MAX_DOWNLOAD_FRAME 16384)
+  timeout=$(default_value HCR_DOWNLOAD_POLL_TIMEOUT 8s)
+  [[ "$key" == HCR_MAX_DOWNLOAD_FRAME ]] && frame="$value"
+  [[ "$key" == HCR_DOWNLOAD_POLL_TIMEOUT ]] && timeout="$value"
+  umask 022
+  cat > "$DEFAULTS_FILE" <<EOF_DEFAULTS
+HCR_MAX_DOWNLOAD_FRAME=$frame
+HCR_DOWNLOAD_POLL_TIMEOUT=$timeout
+EOF_DEFAULTS
+  chmod 0644 "$DEFAULTS_FILE"
 }
 
 service_tls_cert() {
@@ -184,7 +205,7 @@ reconfigure_with() {
     fi
     bash "$INSTALL_SCRIPT" "${args[@]}" || failed=1
   done < <(service_units)
-  [[ "$count" -gt 0 && "$failed" -eq 0 ]]
+  [[ "$failed" -eq 0 ]]
 }
 
 status_menu() {
@@ -329,8 +350,9 @@ configure_frame() {
     pause_menu
     return
   }
+  save_download_default HCR_MAX_DOWNLOAD_FRAME "$frame"
   if reconfigure_with --max-download-frame "$frame"; then
-    printf '%b\n' "${VERDE}--max-download-frame actualizado a ${frame}.${RESET}"
+    printf '%b\n' "${VERDE}max-download-frame guardado en ${frame} y aplicado a los puertos existentes.${RESET}"
   else
     printf '%b\n' "${ROJO}No se pudo actualizar --max-download-frame.${RESET}"
   fi
@@ -350,8 +372,9 @@ configure_timeout() {
     pause_menu
     return
   }
+  save_download_default HCR_DOWNLOAD_POLL_TIMEOUT "$timeout"
   if reconfigure_with --download-poll-timeout "$timeout"; then
-    printf '%b\n' "${VERDE}--download-poll-timeout actualizado a ${timeout}.${RESET}"
+    printf '%b\n' "${VERDE}download-poll-timeout guardado en ${timeout} y aplicado a los puertos existentes.${RESET}"
   else
     printf '%b\n' "${ROJO}No se pudo actualizar --download-poll-timeout.${RESET}"
   fi
@@ -488,7 +511,8 @@ uninstall_server() {
         /usr/local/bin/hcr \
         /usr/local/lib/hcr-server \
         /usr/local/lib/hcr-install.sh \
-        /etc/systemd/system/hcr.service
+        /etc/systemd/system/hcr.service \
+        "$DEFAULTS_FILE"
       rm -rf /etc/hcr-new-game
       rm -f /etc/sysctl.d/99-hcr-performance.conf /etc/modules-load.d/hcr-bbr.conf
       sysctl -w net.ipv4.tcp_congestion_control=cubic >/dev/null 2>&1 || true
