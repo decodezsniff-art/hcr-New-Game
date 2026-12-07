@@ -12,10 +12,10 @@ Componentes HCR extraídos de `decodezsniff-art/New-Game2`.
 
 Los binarios no incluyen código fuente y no han sido auditados completamente. El componente `hcr` puede crear un servicio systemd como `root`, escuchar en un puerto TCP y reenviar tráfico hacia un puerto SSH local. Revísalo en una máquina de prueba antes de usarlo en producción.
 
-El script admite, entre otros, estos comandos:
+El script admite varios puertos en una sola orden. Crea una unidad systemd independiente por cada puerto. Ejemplos:
 
 ```bash
 hcr --on
-hcr --on --port 80 --ssh 22
+hcr --on --port 80,8080,8443 --ssh 22
 hcr --off
 ```

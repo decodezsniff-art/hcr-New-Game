@@ -1,67 +1,116 @@
 #!/bin/bash
 
+set -e
+
+usage() {
+  echo "Modo de uso"
+  echo ""
+  echo "  Activar un puerto (por defecto 8080 -> SSH 22):"
+  echo "    hcr --on"
+  echo ""
+  echo "  Activar varios puertos hacia el mismo puerto SSH:"
+  echo "    hcr --on --port 80,8080,8443 --ssh 22"
+  echo ""
+  echo "  Desactivar todos los puertos HCR:"
+  echo "    hcr --off"
+  exit 1
+}
+
 if [[ $# -eq 0 ]]; then
-	echo "Modo de uso"
-	echo ""
-	echo "  -Para activar el protocolo use el comando:"
-	echo ""
-	echo "    -Activar, default puerto 8080 aputa a 22 ssh:"
-	echo "      hcr --on"
-	echo ""
-	echo "    -Activar puerto 80, default apunto a 22 ssh"
-	echo "      hcr --on --port 80"
-	echo ""
-	echo "    -Activar puerto 80 apuntando a puerto 22 ssh"
-	echo "      hcr --on --port 80 --ssh 22"
-	echo ""
-	echo "  -Para desactivar el protocolo:"
-	echo "    hcr --off"
-	exit 1
+  usage
 fi
 
 on=false
 off=false
-BHTTP_PORT="8080"
+PORTS="8080"
 SSH_PORT="22"
 
 while [[ $# -gt 0 ]]; do
-  case $1 in
-    -s|--ssh)	shift
-    			if [[ $1 =~ ^[0-9]+$ ]]; then
-					SSH_PORT=$1
-					shift
-				fi;;
-    -p|--port)	shift
-    			if [[ $1 =~ ^[0-9]+$ ]]; then
-					BHTTP_PORT=$1
-					shift	
-				fi;;
-    --on)		on=true
-    			shift;;
-    --off)		off=true
-    			shift;;
-    *) exit 1;;
+  case "$1" in
+    -s|--ssh)
+      shift
+      [[ "${1:-}" =~ ^[0-9]+$ ]] || { echo "Puerto SSH inválido" >&2; exit 1; }
+      SSH_PORT="$1"
+      shift
+      ;;
+    -p|--port)
+      shift
+      [[ "${1:-}" =~ ^[0-9]+(,[0-9]+)*$ ]] || {
+        echo "Lista de puertos inválida. Usa, por ejemplo: 80,8080,8443" >&2
+        exit 1
+      }
+      PORTS="$1"
+      shift
+      ;;
+    --on)
+      on=true
+      shift
+      ;;
+    --off)
+      off=true
+      shift
+      ;;
+    -h|--help)
+      usage
+      ;;
+    *)
+      echo "Opción desconocida: $1" >&2
+      usage
+      ;;
   esac
 done
 
-serv="/etc/systemd/system/hcr.service"
-bin="/usr/local/lib/hcr-server"
+valid_port() {
+  local p="$1"
+  [[ "$p" =~ ^[0-9]+$ ]] && (( p >= 1 && p <= 65535 ))
+}
+
+if ! valid_port "$SSH_PORT"; then
+  echo "Puerto SSH fuera de rango: $SSH_PORT" >&2
+  exit 1
+fi
+
+if $on && $off; then
+  echo "No se pueden usar --on y --off a la vez" >&2
+  exit 1
+fi
 
 if $on; then
+  declare -A seen=()
+  for port in ${PORTS//,/ }; do
+    if ! valid_port "$port"; then
+      echo "Puerto fuera de rango: $port" >&2
+      exit 1
+    fi
+    if [[ -n "${seen[$port]:-}" ]]; then
+      echo "Puerto repetido: $port" >&2
+      exit 1
+    fi
+    seen[$port]=1
+  done
 
-	if [[ ! -f $serv ]]; then
-		systemctl disable --now hcr
-		rm -rf $serv
-		systemctl daemon-reload
-	fi
-	
-	cp -f /etc/ADMRufu2.0/bin/hcr-server $bin
-	chmod +x $bin
+  bin="/usr/local/lib/hcr-server"
+  mkdir -p "$(dirname "$bin")"
+  cp -f /etc/ADMRufu2.0/bin/hcr-server "$bin"
+  chmod 755 "$bin"
 
-cat >/etc/systemd/system/hcr.service <<EOF
+  # Desactivar la unidad antigua de un solo puerto, si existe.
+  systemctl disable --now hcr.service >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/hcr.service
+
+  # Reemplazar las instancias gestionadas por este script.
+  for old_service in /etc/systemd/system/hcr-*.service; do
+    [[ -e "$old_service" ]] || continue
+    old_name="$(basename "$old_service" .service)"
+    systemctl disable --now "$old_name" >/dev/null 2>&1 || true
+    rm -f "$old_service"
+  done
+
+  for port in ${PORTS//,/ }; do
+    service="hcr-${port}"
+    cat > "/etc/systemd/system/${service}.service" <<EOF_SERVICE
 [Unit]
-Description=HCR relay
-Documentation=file:/root/README.md
+Description=HCR relay on port ${port} to SSH port ${SSH_PORT}
 Wants=network-online.target
 After=network-online.target ssh.service sshd.service sshgo.service
 StartLimitIntervalSec=60
@@ -72,7 +121,7 @@ Type=exec
 User=root
 Group=root
 WorkingDirectory=/root
-ExecStart=/usr/local/lib/hcr-server --listen :$BHTTP_PORT --target 127.0.0.1:$SSH_PORT --transport plain --max-download-frame 2000 --download-poll-timeout 5s
+ExecStart=/usr/local/lib/hcr-server --listen :${port} --target 127.0.0.1:${SSH_PORT} --transport plain --max-download-frame 2000 --download-poll-timeout 5s
 Restart=on-failure
 RestartSec=5s
 TimeoutStopSec=15s
@@ -96,23 +145,30 @@ TasksMax=512
 MemoryMax=384M
 StandardOutput=journal
 StandardError=journal
-SyslogIdentifier=hcr-server
+SyslogIdentifier=${service}
 
 [Install]
 WantedBy=multi-user.target
-EOF
+EOF_SERVICE
+  done
 
-systemctl daemon-reload
-systemctl enable --now hcr
-
+  systemctl daemon-reload
+  for port in ${PORTS//,/ }; do
+    systemctl enable --now "hcr-${port}.service"
+  done
+  echo "HCR activo en los puertos: ${PORTS} -> SSH ${SSH_PORT}"
 fi
 
 if $off; then
-	systemctl disable --now hcr
-	rm -rf $serv
-	systemctl daemon-reload
-
-	rm -rf $bin
+  systemctl disable --now hcr.service >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/hcr.service
+  for service_file in /etc/systemd/system/hcr-*.service; do
+    [[ -e "$service_file" ]] || continue
+    service="$(basename "$service_file" .service)"
+    systemctl disable --now "$service" >/dev/null 2>&1 || true
+    rm -f "$service_file"
+  done
+  systemctl daemon-reload
+  rm -f /usr/local/lib/hcr-server
+  echo "HCR desactivado en todos los puertos"
 fi
-
-exit 0
