@@ -1,0 +1,21 @@
+# hcr-New-Game
+
+Componentes HCR extraídos de `decodezsniff-art/New-Game2`.
+
+## Contenido
+
+- `bin/hcr`: script para activar o desactivar el servicio `hcr`.
+- `bin/hcr-server`: servidor relay HCR empaquetado como binario.
+- `sbin/HCRCustom`: submenú HCR personalizado en formato binario.
+
+## Advertencia
+
+Los binarios no incluyen código fuente y no han sido auditados completamente. El componente `hcr` puede crear un servicio systemd como `root`, escuchar en un puerto TCP y reenviar tráfico hacia un puerto SSH local. Revísalo en una máquina de prueba antes de usarlo en producción.
+
+El script admite, entre otros, estos comandos:
+
+```bash
+hcr --on
+hcr --on --port 80 --ssh 22
+hcr --off
+```
