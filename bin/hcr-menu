@@ -400,6 +400,55 @@ logs_menu() {
   pause_menu
 }
 
+remove_port() {
+  header
+  printf '%b\n' "${AMARILLO}ELIMINAR UN PUERTO HCR${RESET}"
+  bar
+  local unit_file service port selected found=0 source answer
+  printf '%b\n' "${BRAN}Puertos configurados:${RESET}"
+  while IFS= read -r unit_file; do
+    [[ -n "$unit_file" ]] || continue
+    service=$(basename "$unit_file" .service)
+    port=$(sed -nE 's/.*--listen :([0-9]+).*/\1/p' "$unit_file" | head -n1)
+    printf '%b\n' "${CIAN}${service} -> puerto ${port:-desconocido}${RESET}"
+    found=1
+  done < <(service_units)
+  if [[ "$found" -eq 0 ]]; then
+    printf '%b\n' "${ROJO}No hay puertos HCR configurados.${RESET}"
+    pause_menu
+    return
+  fi
+  printf '%b' "${BRAN}Escribe el número de puerto que deseas eliminar: ${RESET}"
+  read -r selected
+  [[ "$selected" =~ ^[0-9]+$ ]] || {
+    printf '%b\n' "${ROJO}Puerto inválido.${RESET}"; pause_menu; return;
+  }
+  while IFS= read -r unit_file; do
+    [[ -n "$unit_file" ]] || continue
+    port=$(sed -nE 's/.*--listen :([0-9]+).*/\1/p' "$unit_file" | head -n1)
+    if [[ "$port" == "$selected" ]]; then
+      service=$(basename "$unit_file" .service)
+      printf '%b' "${AMARILLO}¿Eliminar el puerto ${selected} (${service})? [S/N]: ${RESET}"
+      read -r answer
+      case "$answer" in
+        S|s)
+          source=$(readlink -f "$unit_file" 2>/dev/null || true)
+          systemctl disable --now "${service}.service" >/dev/null 2>&1 || true
+          rm -f "$unit_file"
+          [[ -n "$source" && "$source" != "$unit_file" ]] && rm -f "$source"
+          systemctl daemon-reload
+          printf '%b\n' "${VERDE}Puerto ${selected} eliminado. Los demás puertos siguen intactos.${RESET}"
+          ;;
+        *) printf '%b\n' "${CIAN}Operación cancelada.${RESET}" ;;
+      esac
+      pause_menu
+      return
+    fi
+  done < <(service_units)
+  printf '%b\n' "${ROJO}No se encontró un servicio para el puerto ${selected}.${RESET}"
+  pause_menu
+}
+
 uninstall_server() {
   header
   printf '%b\n' "${ROJO}Esto detendrá y quitará el servicio HCR Server.${RESET}"
@@ -446,9 +495,10 @@ while true; do
   printf '%b\n' "${BRAN} 7) Detener HCR Server${RESET}"
   printf '%b\n' "${BRAN} 8) Reiniciar HCR Server${RESET}"
   printf '%b\n' "${BRAN} 9) Ver registros${RESET}"
-  printf '%b\n' "${BRAN} 10) Desinstalar HCR Server${RESET}"
-  printf '%b\n' "${BRAN} 11) Activar High Performance (BBR + FQ)${RESET}"
-  printf '%b\n' "${BRAN} 12) Desactivar High Performance${RESET}"
+  printf '%b\n' "${BRAN} 10) Eliminar un puerto HCR${RESET}"
+  printf '%b\n' "${BRAN} 11) Desinstalar HCR Server${RESET}"
+  printf '%b\n' "${BRAN} 12) Activar High Performance (BBR + FQ)${RESET}"
+  printf '%b\n' "${BRAN} 13) Desactivar High Performance${RESET}"
   printf '%b\n' "${BRAN} 0) Salir${RESET}"
   bar
   printf '%b' "${AMARILLO}Ingresa una opción: ${RESET}"
@@ -463,9 +513,10 @@ while true; do
     7) stop_server ;;
     8) restart_server ;;
     9) logs_menu ;;
-    10) uninstall_server ;;
-    11) enable_performance ;;
-    12) disable_performance ;;
+    10) remove_port ;;
+    11) uninstall_server ;;
+    12) enable_performance ;;
+    13) disable_performance ;;
     0) clear; exit 0 ;;
     *) printf '%b\n' "${ROJO}Opción inválida.${RESET}"; sleep 1 ;;
   esac
