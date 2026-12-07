@@ -19,13 +19,3 @@ hcr --on
 hcr --on --port 80,8080,8443 --ssh 22
 hcr --off
 ```
-
-## Prueba de puertos
-
-El script `tests/test-hcr-ports.py` comprueba cada puerto mediante TCP, una solicitud HTTP y un saludo SSH. No usa credenciales ni modifica el sistema:
-
-```bash
-python3 tests/test-hcr-ports.py --host 127.0.0.1 --ports 80,8080,8443
-```
-
-El código de salida es `0` si todos los puertos aceptan conexiones TCP y `1` si alguno no es accesible. Que HTTP o SSH aparezcan como `FAIL` puede ser normal si el puerto usa un protocolo de transporte distinto.
