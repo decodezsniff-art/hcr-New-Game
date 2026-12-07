@@ -91,8 +91,15 @@ if $on; then
 
   bin="/usr/local/lib/hcr-server"
   mkdir -p "$(dirname "$bin")"
-  cp -f /etc/ADMRufu2.0/bin/hcr-server "$bin"
-  chmod 755 "$bin"
+  if [[ -f "$bin" ]]; then
+    chmod 755 "$bin"
+  elif [[ -f /etc/ADMRufu2.0/bin/hcr-server ]]; then
+    cp -f /etc/ADMRufu2.0/bin/hcr-server "$bin"
+    chmod 755 "$bin"
+  else
+    echo "No se encontró hcr-server instalado" >&2
+    exit 1
+  fi
 
   # Desactivar la unidad antigua de un solo puerto, si existe.
   systemctl disable --now hcr.service >/dev/null 2>&1 || true

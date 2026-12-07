@@ -19,3 +19,24 @@ hcr --on
 hcr --on --port 80,8080,8443 --ssh 22
 hcr --off
 ```
+
+## Instalador
+
+El instalador se puede ejecutar sin activar ningún puerto:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/decodezsniff-art/hcr-New-Game/main/install.sh -o /tmp/hcr-install.sh
+sudo bash /tmp/hcr-install.sh
+```
+
+Para instalar y activar varios puertos hacia SSH 22:
+
+```bash
+sudo bash /tmp/hcr-install.sh --ports 80,8080,8443 --ssh-port 22
+```
+
+El instalador no modifica el firewall. Para desinstalar los componentes que instaló:
+
+```bash
+sudo bash /tmp/hcr-install.sh --uninstall
+```
