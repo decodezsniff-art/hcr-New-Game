@@ -34,16 +34,44 @@ service_list() {
 
 status_menu() {
   header
-  printf '%b\n' "${AMARILLO}ESTADO DE LOS SERVICIOS${RESET}"
+  printf '%b\n' "${AMARILLO}ESTADO DE LOS SERVICIOS Y PUERTOS${RESET}"
   bar
   local found=0
-  while IFS= read -r line; do
-    [[ -z "$line" ]] && continue
+  printf '%b\n' "${BRAN}PUERTO   ACTIVACIÓN   SERVICIO    ESCUCHA${RESET}"
+  printf '%b\n' "${BRAN}-------  -----------  ----------  -------${RESET}"
+  shopt -s nullglob
+  local service_file service port enabled active listening
+  local service_files=(/etc/systemd/system/hcr-*.service)
+  for service_file in "${service_files[@]}"; do
     found=1
-    printf '%b\n' "${VERDE}${line}${RESET}"
-  done < <(service_list)
+    service=$(basename "$service_file" .service)
+    port=${service#hcr-}
+    enabled=$(systemctl is-enabled "$service" 2>/dev/null || echo disabled)
+    active=$(systemctl is-active "$service" 2>/dev/null || echo inactive)
+    if ss -ltnH "sport = :${port}" 2>/dev/null | grep -q .; then
+      listening="EN USO"
+    else
+      listening="LIBRE"
+    fi
+    if [[ "$enabled" == "enabled" && "$active" == "active" && "$listening" == "EN USO" ]]; then
+      printf '%b\n' "${VERDE}${port}  ACTIVADO     ACTIVO      ${listening}${RESET}"
+    elif [[ "$enabled" == "enabled" || "$active" == "active" ]]; then
+      printf '%b\n' "${AMARILLO}${port}  ${enabled^^}  ${active^^}  ${listening}${RESET}"
+    else
+      printf '%b\n' "${ROJO}${port}  DESACTIVADO  DETENIDO    ${listening}${RESET}"
+    fi
+  done
+  shopt -u nullglob
   if [[ "$found" -eq 0 ]]; then
     printf '%b\n' "${ROJO}No hay servicios HCR configurados.${RESET}"
+  fi
+  printf '\n%b\n' "${CIAN}PUERTOS HCR EN USO SEGÚN SS${RESET}"
+  local sockets
+  sockets=$(ss -ltnpH 2>/dev/null | grep -E 'hcr-server|hcr-[0-9]+|users:\(\("hcr' || true)
+  if [[ -n "$sockets" ]]; then
+    printf '%b\n' "${VERDE}${sockets}${RESET}"
+  else
+    printf '%b\n' "${ROJO}No hay sockets HCR detectados en escucha.${RESET}"
   fi
   pause_menu
 }
