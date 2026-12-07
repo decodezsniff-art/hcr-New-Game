@@ -404,48 +404,58 @@ remove_port() {
   header
   printf '%b\n' "${AMARILLO}ELIMINAR UN PUERTO HCR${RESET}"
   bar
-  local unit_file service port selected found=0 source answer
+  local unit_file service port selected source answer index=-1
+  local -a units=() ports=()
   printf '%b\n' "${BRAN}Puertos configurados:${RESET}"
   while IFS= read -r unit_file; do
     [[ -n "$unit_file" ]] || continue
     service=$(basename "$unit_file" .service)
     port=$(sed -nE 's/.*--listen :([0-9]+).*/\1/p' "$unit_file" | head -n1)
-    printf '%b\n' "${CIAN}${service} -> puerto ${port:-desconocido}${RESET}"
-    found=1
+    units+=("$unit_file")
+    ports+=("$port")
+    printf '%b\n' "${CIAN}$(( ${#units[@]} )) ) ${service} -> puerto ${port:-desconocido}${RESET}"
   done < <(service_units)
-  if [[ "$found" -eq 0 ]]; then
+  if [[ "${#units[@]}" -eq 0 ]]; then
     printf '%b\n' "${ROJO}No hay puertos HCR configurados.${RESET}"
     pause_menu
     return
   fi
-  printf '%b' "${BRAN}Escribe el número de puerto que deseas eliminar: ${RESET}"
+  printf '%b' "${BRAN}Escribe el número de la lista o el puerto que deseas eliminar: ${RESET}"
   read -r selected
   [[ "$selected" =~ ^[0-9]+$ ]] || {
     printf '%b\n' "${ROJO}Puerto inválido.${RESET}"; pause_menu; return;
   }
-  while IFS= read -r unit_file; do
-    [[ -n "$unit_file" ]] || continue
-    port=$(sed -nE 's/.*--listen :([0-9]+).*/\1/p' "$unit_file" | head -n1)
-    if [[ "$port" == "$selected" ]]; then
-      service=$(basename "$unit_file" .service)
-      printf '%b' "${AMARILLO}¿Eliminar el puerto ${selected} (${service})? [S/N]: ${RESET}"
-      read -r answer
-      case "$answer" in
-        S|s)
-          source=$(readlink -f "$unit_file" 2>/dev/null || true)
-          systemctl disable --now "${service}.service" >/dev/null 2>&1 || true
-          rm -f "$unit_file"
-          [[ -n "$source" && "$source" != "$unit_file" ]] && rm -f "$source"
-          systemctl daemon-reload
-          printf '%b\n' "${VERDE}Puerto ${selected} eliminado. Los demás puertos siguen intactos.${RESET}"
-          ;;
-        *) printf '%b\n' "${CIAN}Operación cancelada.${RESET}" ;;
-      esac
-      pause_menu
-      return
-    fi
-  done < <(service_units)
-  printf '%b\n' "${ROJO}No se encontró un servicio para el puerto ${selected}.${RESET}"
+  if (( selected >= 1 && selected <= ${#units[@]} )); then
+    index=$((selected - 1))
+  else
+    for index_candidate in "${!ports[@]}"; do
+      if [[ "${ports[$index_candidate]}" == "$selected" ]]; then
+        index="$index_candidate"
+        break
+      fi
+    done
+  fi
+  if [[ "$index" -lt 0 ]]; then
+    printf '%b\n' "${ROJO}No se encontró ese número o puerto.${RESET}"
+    pause_menu
+    return
+  fi
+  unit_file="${units[$index]}"
+  service=$(basename "$unit_file" .service)
+  port="${ports[$index]}"
+  printf '%b' "${AMARILLO}¿Eliminar el puerto ${port} (${service})? [S/N]: ${RESET}"
+  read -r answer
+  case "$answer" in
+    S|s)
+      source=$(readlink -f "$unit_file" 2>/dev/null || true)
+      systemctl disable --now "${service}.service" >/dev/null 2>&1 || true
+      rm -f "$unit_file"
+      [[ -n "$source" && "$source" != "$unit_file" ]] && rm -f "$source"
+      systemctl daemon-reload
+      printf '%b\n' "${VERDE}Puerto ${port} eliminado. Los demás puertos siguen intactos.${RESET}"
+      ;;
+    *) printf '%b\n' "${CIAN}Operación cancelada.${RESET}" ;;
+  esac
   pause_menu
 }
 
