@@ -34,6 +34,12 @@ Para instalar HCR en un puerto HTTP/SSH sin TLS:
 sudo bash install.sh --port 80 --transport plain --target 127.0.0.1:22
 ```
 
+Para crear manualmente otra instancia en un puerto diferente, usa un nombre de servicio distinto:
+
+```bash
+sudo bash install.sh --port 8080 --service-name hcr-server-8080 --transport plain --target 127.0.0.1:22
+```
+
 El instalador no modifica el firewall. Para desinstalar el servicio y conservar el binario y los certificados:
 
 ```bash
@@ -43,7 +49,7 @@ sudo bash install.sh --uninstall
 
 ## Menú interactivo
 
-El instalador instala `bin/hcr-menu` en `/usr/local/bin/hcr-menu` cuando ese archivo está presente. El menú es compatible con `hcr-server.service` y permite configurar un puerto, transporte, destino SSH, `--max-download-frame`, `--download-poll-timeout`, iniciar, detener, reiniciar, consultar registros y desinstalar el servicio:
+El instalador instala `bin/hcr-menu` en `/usr/local/bin/hcr-menu` cuando ese archivo está presente. El menú es compatible con `hcr-server.service` y permite configurar un puerto, añadir otros puertos individualmente como `hcr-server-8080.service`, ajustar `--max-download-frame` y `--download-poll-timeout`, iniciar, detener, reiniciar, consultar registros y desinstalar el servicio:
 
 ```bash
 sudo hcr-menu

@@ -3,12 +3,13 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 BINARY_PATH="$SCRIPT_DIR/bin/hcr-server"
-UNIT_SOURCE_PATH="$SCRIPT_DIR/hcr-server.service"
-UNIT_LINK_PATH=/etc/systemd/system/hcr-server.service
+UNIT_SOURCE_PATH=""
+UNIT_LINK_PATH=""
 TLS_CERT_PATH=fullchain.pem
 TLS_KEY_PATH=privkey.pem
 ACTION=install
 PORT=8080
+SERVICE_NAME=hcr-server
 TRANSPORT=auto
 TARGET=127.0.0.1:22
 SESSION_STATS_INTERVAL=0
@@ -35,6 +36,7 @@ HCR Server
   ./install.sh --version
 
   --port NUMBER                 Port (8080)
+  --service-name NAME          systemd service name (hcr-server)
   --transport auto|tls|plain     Transport (auto)
   --target HOST:PORT            SSH server (127.0.0.1:22)
   --tls-cert FILE               Certificate (fullchain.pem)
@@ -73,6 +75,7 @@ parse_args() {
 		[[ "$2" != *[[:space:]\"\'\\%\$]* ]] || fail "Unsupported characters in $1."
 		case "$1" in
 			--port) PORT="$2" ;;
+			--service-name) SERVICE_NAME="$2" ;;
 			--transport) TRANSPORT="$2" ;;
 			--target) TARGET="$2" ;;
 			--tls-cert) TLS_CERT_PATH="$2" ;;
@@ -146,6 +149,9 @@ EOF
 }
 
 install_service() {
+	[[ "$SERVICE_NAME" =~ ^[a-zA-Z0-9_.@-]+$ ]] || fail "Invalid service name."
+	UNIT_SOURCE_PATH="$SCRIPT_DIR/${SERVICE_NAME}.service"
+	UNIT_LINK_PATH="/etc/systemd/system/${SERVICE_NAME}.service"
 	[ -f "$BINARY_PATH" ] && [ -x "$BINARY_PATH" ] || fail "Place an executable bin/hcr-server in this repository."
 	if [ -f "$SCRIPT_DIR/bin/hcr-menu" ]; then
 		install -m 0755 "$SCRIPT_DIR/bin/hcr-menu" /usr/local/bin/hcr-menu
@@ -161,12 +167,12 @@ install_service() {
 	TEMP_UNIT=""
 	ln -sfnT -- "$UNIT_SOURCE_PATH" "$UNIT_LINK_PATH"
 	systemctl daemon-reload
-	systemctl enable hcr-server.service
-	systemctl reset-failed hcr-server.service >/dev/null 2>&1 || true
-	systemctl restart hcr-server.service || fail "Start failed. Check journalctl -u hcr-server."
+	systemctl enable "$SERVICE_NAME.service"
+	systemctl reset-failed "$SERVICE_NAME.service" >/dev/null 2>&1 || true
+	systemctl restart "$SERVICE_NAME.service" || fail "Start failed. Check journalctl -u $SERVICE_NAME."
 	sleep 3
-	systemctl is-active --quiet hcr-server.service || fail "Service stopped. Check journalctl -u hcr-server."
-	echo "HCR Server installed on port $PORT ($TRANSPORT)."
+	systemctl is-active --quiet "$SERVICE_NAME.service" || fail "Service stopped. Check journalctl -u $SERVICE_NAME."
+	echo "HCR Server installed on port $PORT ($TRANSPORT) as $SERVICE_NAME.service."
 }
 
 uninstall_service() {
@@ -179,6 +185,9 @@ uninstall_service() {
 main() {
 	trap 'if [ -n "$TEMP_UNIT" ]; then rm -f -- "$TEMP_UNIT"; fi' EXIT
 	parse_args "$@"
+	[[ "$SERVICE_NAME" =~ ^[a-zA-Z0-9_.@-]+$ ]] || fail "Invalid service name."
+	UNIT_SOURCE_PATH="$SCRIPT_DIR/${SERVICE_NAME}.service"
+	UNIT_LINK_PATH="/etc/systemd/system/${SERVICE_NAME}.service"
 	if [ "$ACTION" = version ]; then "$BINARY_PATH" -version; return; fi
 	[ "$(uname -s)" = Linux ] && [ "$(id -u)" -eq 0 ] || fail "Run as root on Linux."
 	command -v systemctl >/dev/null || fail "systemd is required."

@@ -136,6 +136,15 @@ status_menu() {
   printf '%b\n' "${BRAN}Destino: $(service_target || echo desconocido)${RESET}"
   printf '%b\n' "${BRAN}Max download frame: $(service_frame)${RESET}"
   printf '%b\n' "${BRAN}Download poll timeout: $(service_timeout)${RESET}"
+  printf '\n%b\n' "${CIAN}Servicios configurados:${RESET}"
+  local unit_file service port state
+  for unit_file in /etc/systemd/system/hcr-server*.service; do
+    [[ -e "$unit_file" ]] || continue
+    service=$(basename "$unit_file")
+    port=$(sed -nE 's/.*--listen :([0-9]+).*/\1/p' "$unit_file" | head -n1)
+    state=$(systemctl is-active "$service" 2>/dev/null || echo detenido)
+    printf '%b\n' "${BRAN}${service} -> puerto ${port:-desconocido}: ${state}${RESET}"
+  done
   printf '\n%b\n' "${CIAN}Puertos escuchando:${RESET}"
   show_active_main
   pause_menu
@@ -184,6 +193,56 @@ configure_server() {
   pause_menu
 }
 
+add_port() {
+  header
+  printf '%b\n' "${AMARILLO}AÑADIR OTRO PUERTO HCR${RESET}"
+  bar
+  if [[ -z "$INSTALL_SCRIPT" || ! -f "$INSTALL_SCRIPT" ]]; then
+    printf '%b\n' "${ROJO}No se encontró el instalador en /root/install.sh.${RESET}"
+    pause_menu
+    return
+  fi
+  local port transport target frame timeout cert key
+  printf '%b' "${BRAN}Nuevo puerto: ${RESET}"
+  read -r port
+  [[ "$port" =~ ^[0-9]+$ && "$port" -ge 1 && "$port" -le 65535 ]] || {
+    printf '%b\n' "${ROJO}Puerto inválido.${RESET}"; pause_menu; return;
+  }
+  printf '%b' "${BRAN}Transporte (plain/tls/auto) [plain]: ${RESET}"
+  read -r transport
+  transport=${transport:-plain}
+  [[ "$transport" == plain || "$transport" == tls || "$transport" == auto ]] || {
+    printf '%b\n' "${ROJO}Transporte inválido.${RESET}"; pause_menu; return;
+  }
+  printf '%b' "${BRAN}Destino SSH [127.0.0.1:22]: ${RESET}"
+  read -r target
+  target=${target:-127.0.0.1:22}
+  printf '%b' "${BRAN}Max download frame [$(service_frame)]: ${RESET}"
+  read -r frame
+  frame=${frame:-$(service_frame)}
+  printf '%b' "${BRAN}Download poll timeout [$(service_timeout)]: ${RESET}"
+  read -r timeout
+  timeout=${timeout:-$(service_timeout)}
+  local -a args=(--port "$port" --service-name "hcr-server-$port" \
+    --transport "$transport" --target "$target" \
+    --max-download-frame "$frame" --download-poll-timeout "$timeout")
+  if [[ "$transport" != plain ]]; then
+    printf '%b' "${BRAN}Certificado TLS [fullchain.pem]: ${RESET}"
+    read -r cert
+    cert=${cert:-fullchain.pem}
+    printf '%b' "${BRAN}Clave TLS [privkey.pem]: ${RESET}"
+    read -r key
+    key=${key:-privkey.pem}
+    args+=(--tls-cert "$cert" --tls-key "$key")
+  fi
+  if bash "$INSTALL_SCRIPT" "${args[@]}"; then
+    printf '%b\n' "${VERDE}Puerto ${port} añadido y activado.${RESET}"
+  else
+    printf '%b\n' "${ROJO}No se pudo añadir el puerto ${port}.${RESET}"
+  fi
+  pause_menu
+}
+
 configure_frame() {
   header
   printf '%b\n' "${AMARILLO}CONFIGURAR --max-download-frame${RESET}"
@@ -228,19 +287,37 @@ configure_timeout() {
 
 start_server() {
   header
-  systemctl enable --now "$SERVICE" && printf '%b\n' "${VERDE}HCR Server iniciado.${RESET}" || printf '%b\n' "${ROJO}No se pudo iniciar HCR Server.${RESET}"
+  local changed=0 unit_file service
+  for unit_file in /etc/systemd/system/hcr-server*.service; do
+    [[ -e "$unit_file" ]] || continue
+    service=$(basename "$unit_file")
+    systemctl enable --now "$service" && changed=1
+  done
+  [[ "$changed" -eq 1 ]] && printf '%b\n' "${VERDE}Servicios HCR iniciados.${RESET}" || printf '%b\n' "${ROJO}No hay servicios HCR configurados.${RESET}"
   pause_menu
 }
 
 stop_server() {
   header
-  systemctl disable --now "$SERVICE" && printf '%b\n' "${VERDE}HCR Server detenido.${RESET}" || printf '%b\n' "${ROJO}No se pudo detener HCR Server.${RESET}"
+  local changed=0 unit_file service
+  for unit_file in /etc/systemd/system/hcr-server*.service; do
+    [[ -e "$unit_file" ]] || continue
+    service=$(basename "$unit_file")
+    systemctl disable --now "$service" && changed=1 || true
+  done
+  [[ "$changed" -eq 1 ]] && printf '%b\n' "${VERDE}Servicios HCR detenidos.${RESET}" || printf '%b\n' "${ROJO}No hay servicios HCR configurados.${RESET}"
   pause_menu
 }
 
 restart_server() {
   header
-  systemctl restart "$SERVICE" && printf '%b\n' "${VERDE}HCR Server reiniciado.${RESET}" || printf '%b\n' "${ROJO}No se pudo reiniciar HCR Server.${RESET}"
+  local changed=0 unit_file service
+  for unit_file in /etc/systemd/system/hcr-server*.service; do
+    [[ -e "$unit_file" ]] || continue
+    service=$(basename "$unit_file")
+    systemctl restart "$service" && changed=1 || true
+  done
+  [[ "$changed" -eq 1 ]] && printf '%b\n' "${VERDE}Servicios HCR reiniciados.${RESET}" || printf '%b\n' "${ROJO}No hay servicios HCR configurados.${RESET}"
   pause_menu
 }
 
@@ -265,6 +342,15 @@ uninstall_server() {
         rm -f /etc/systemd/system/$SERVICE
         systemctl daemon-reload
       fi
+      local unit_file service
+      for unit_file in /etc/systemd/system/hcr-server*.service /root/hcr-server-*.service; do
+        [[ -e "$unit_file" ]] || continue
+        service=$(basename "$unit_file")
+        service=${service%.service}
+        systemctl disable --now "$service.service" >/dev/null 2>&1 || true
+        rm -f "$unit_file"
+      done
+      systemctl daemon-reload
       printf '%b\n' "${VERDE}Servicio HCR Server desinstalado.${RESET}"
       exit 0
       ;;
@@ -276,28 +362,30 @@ while true; do
   header
   show_active_main
   printf '\n%b\n' "${BRAN} 1) Configurar puerto, transporte y destino SSH${RESET}"
-  printf '%b\n' "${BRAN} 2) Configurar --max-download-frame${RESET}"
-  printf '%b\n' "${BRAN} 3) Configurar --download-poll-timeout${RESET}"
-  printf '%b\n' "${BRAN} 4) Ver estado de HCR Server${RESET}"
-  printf '%b\n' "${BRAN} 5) Iniciar HCR Server${RESET}"
-  printf '%b\n' "${BRAN} 6) Detener HCR Server${RESET}"
-  printf '%b\n' "${BRAN} 7) Reiniciar HCR Server${RESET}"
-  printf '%b\n' "${BRAN} 8) Ver registros${RESET}"
-  printf '%b\n' "${BRAN} 9) Desinstalar HCR Server${RESET}"
+  printf '%b\n' "${BRAN} 2) Añadir otro puerto HCR${RESET}"
+  printf '%b\n' "${BRAN} 3) Configurar --max-download-frame${RESET}"
+  printf '%b\n' "${BRAN} 4) Configurar --download-poll-timeout${RESET}"
+  printf '%b\n' "${BRAN} 5) Ver estado de HCR Server${RESET}"
+  printf '%b\n' "${BRAN} 6) Iniciar HCR Server${RESET}"
+  printf '%b\n' "${BRAN} 7) Detener HCR Server${RESET}"
+  printf '%b\n' "${BRAN} 8) Reiniciar HCR Server${RESET}"
+  printf '%b\n' "${BRAN} 9) Ver registros${RESET}"
+  printf '%b\n' "${BRAN} 10) Desinstalar HCR Server${RESET}"
   printf '%b\n' "${BRAN} 0) Salir${RESET}"
   bar
   printf '%b' "${AMARILLO}Ingresa una opción: ${RESET}"
   read -r option
   case "$option" in
     1) configure_server ;;
-    2) configure_frame ;;
-    3) configure_timeout ;;
-    4) status_menu ;;
-    5) start_server ;;
-    6) stop_server ;;
-    7) restart_server ;;
-    8) logs_menu ;;
-    9) uninstall_server ;;
+    2) add_port ;;
+    3) configure_frame ;;
+    4) configure_timeout ;;
+    5) status_menu ;;
+    6) start_server ;;
+    7) stop_server ;;
+    8) restart_server ;;
+    9) logs_menu ;;
+    10) uninstall_server ;;
     0) clear; exit 0 ;;
     *) printf '%b\n' "${ROJO}Opción inválida.${RESET}"; sleep 1 ;;
   esac
