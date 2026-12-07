@@ -6,6 +6,7 @@ PREFIX="/usr/local"
 STATE_DIR="/etc/hcr-new-game"
 INSTALL_BIN="$PREFIX/lib/hcr-server"
 INSTALL_CTL="$PREFIX/bin/hcr"
+INSTALL_MENU="$PREFIX/bin/hcr-menu"
 
 usage() {
   cat <<USAGE
@@ -74,7 +75,7 @@ uninstall() {
   done
   rm -f /etc/systemd/system/hcr.service
   systemctl daemon-reload
-  rm -f "$INSTALL_CTL" "$INSTALL_BIN"
+  rm -f "$INSTALL_CTL" "$INSTALL_MENU" "$INSTALL_BIN"
   rm -rf "$STATE_DIR"
   echo "HCR desinstalado. No se modificó el firewall."
 }
@@ -136,9 +137,12 @@ echo "Descargando hcr-server..."
 fetch "$REPO/bin/hcr-server" "$TMP_DIR/hcr-server"
 echo "Descargando controlador hcr..."
 fetch "$REPO/bin/hcr" "$TMP_DIR/hcr"
+echo "Descargando menú HCR..."
+fetch "$REPO/bin/hcr-menu" "$TMP_DIR/hcr-menu"
 
 install -m 0755 "$TMP_DIR/hcr-server" "$INSTALL_BIN"
 install -m 0755 "$TMP_DIR/hcr" "$INSTALL_CTL"
+install -m 0755 "$TMP_DIR/hcr-menu" "$INSTALL_MENU"
 printf '%s\n' "$REPO" > "$STATE_DIR/source"
 printf '%s\n' "Instalado: $(date -Is)" > "$STATE_DIR/installed-at"
 
@@ -148,6 +152,7 @@ if [[ -n "$PORTS" ]]; then
 else
   echo "HCR instalado pero no activado. Para activarlo:"
   echo "  hcr --on --port 80,8080,8443 --ssh 22"
+  echo "  hcr-menu"
 fi
 
 echo "Instalación completada. No se modificó el firewall."

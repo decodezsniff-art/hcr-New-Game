@@ -1,0 +1,139 @@
+#!/bin/bash
+set -u
+
+if [[ "${EUID}" -ne 0 ]]; then
+  echo "Ejecuta el menú como root: sudo hcr-menu"
+  exit 1
+fi
+
+BRAN='\033[1;37m'
+ROJO='\033[1;91m'
+VERDE='\033[1;92m'
+AMARILLO='\033[1;93m'
+AZUL='\033[1;94m'
+MAGENTA='\033[1;95m'
+CIAN='\033[1;96m'
+RESET='\033[0m'
+
+bar() { printf '%b\n' "${ROJO}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"; }
+header() {
+  clear
+  bar
+  printf '%b\n' "${AMARILLO}              ADMINISTRADOR HCR - MX-NEW-GAME${RESET}"
+  printf '%b\n' "${CIAN}          RELAY MULTI-PUERTO HTTP/SSH${RESET}"
+  bar
+}
+pause_menu() {
+  printf '\n%b' "${AMARILLO}Presiona Enter para continuar...${RESET}"
+  read -r
+}
+
+service_list() {
+  systemctl list-units --type=service --all 'hcr-*.service' --no-legend --no-pager 2>/dev/null || true
+}
+
+status_menu() {
+  header
+  printf '%b\n' "${AMARILLO}ESTADO DE LOS SERVICIOS${RESET}"
+  bar
+  local found=0
+  while IFS= read -r line; do
+    [[ -z "$line" ]] && continue
+    found=1
+    printf '%b\n' "${VERDE}${line}${RESET}"
+  done < <(service_list)
+  if [[ "$found" -eq 0 ]]; then
+    printf '%b\n' "${ROJO}No hay servicios HCR configurados.${RESET}"
+  fi
+  pause_menu
+}
+
+configure_ports() {
+  header
+  printf '%b\n' "${AMARILLO}CONFIGURAR VARIOS PUERTOS${RESET}"
+  bar
+  printf '%b' "${BRAN}Puertos HCR separados por comas (ej. 80,8080,8443): ${RESET}"
+  read -r ports
+  [[ -n "$ports" ]] || { printf '%b\n' "${ROJO}No se introdujeron puertos.${RESET}"; pause_menu; return; }
+  printf '%b' "${BRAN}Puerto SSH de destino [22]: ${RESET}"
+  read -r ssh_port
+  ssh_port=${ssh_port:-22}
+  printf '%b\n' "${CIAN}Activando: ${ports} -> SSH ${ssh_port}${RESET}"
+  if hcr --on --port "$ports" --ssh "$ssh_port"; then
+    printf '%b\n' "${VERDE}Configuración aplicada correctamente.${RESET}"
+  else
+    printf '%b\n' "${ROJO}No se pudo aplicar la configuración.${RESET}"
+  fi
+  pause_menu
+}
+
+stop_all() {
+  header
+  if hcr --off; then
+    printf '%b\n' "${VERDE}Todos los puertos HCR fueron detenidos.${RESET}"
+  else
+    printf '%b\n' "${ROJO}No se pudo detener HCR.${RESET}"
+  fi
+  pause_menu
+}
+
+restart_all() {
+  header
+  local restarted=0
+  while IFS= read -r service; do
+    [[ -n "$service" ]] || continue
+    systemctl restart "$service" && {
+      printf '%b\n' "${VERDE}Reiniciado: ${service}${RESET}"
+      restarted=1
+    }
+  done < <(systemctl list-units --type=service --state=active --all 'hcr-*.service' --no-legend --no-pager 2>/dev/null | awk '{print $1}')
+  [[ "$restarted" -eq 1 ]] || printf '%b\n' "${ROJO}No hay servicios HCR activos.${RESET}"
+  pause_menu
+}
+
+logs_menu() {
+  header
+  printf '%b' "${BRAN}Puerto del servicio para ver logs (ej. 8080): ${RESET}"
+  read -r port
+  if [[ "$port" =~ ^[0-9]+$ ]]; then
+    journalctl -u "hcr-${port}.service" -n 80 --no-pager
+  else
+    printf '%b\n' "${ROJO}Puerto inválido.${RESET}"
+  fi
+  pause_menu
+}
+
+uninstall_menu() {
+  header
+  printf '%b\n' "${ROJO}Esta opción detendrá y eliminará los componentes HCR instalados.${RESET}"
+  printf '%b' "${AMARILLO}¿Confirmar? [S/N]: ${RESET}"
+  read -r answer
+  case "$answer" in
+    S|s) /usr/local/bin/hcr-install --uninstall 2>/dev/null || { hcr --off || true; rm -f /usr/local/bin/hcr-menu /usr/local/bin/hcr /usr/local/lib/hcr-server; }; printf '%b\n' "${VERDE}Desinstalación solicitada.${RESET}"; exit 0 ;;
+    *) printf '%b\n' "${CIAN}Operación cancelada.${RESET}"; pause_menu ;;
+  esac
+}
+
+while true; do
+  header
+  printf '%b\n' "${BRAN} 1) Configurar o añadir varios puertos${RESET}"
+  printf '%b\n' "${BRAN} 2) Ver estado de los servicios${RESET}"
+  printf '%b\n' "${BRAN} 3) Reiniciar todos los servicios${RESET}"
+  printf '%b\n' "${BRAN} 4) Ver registros de un puerto${RESET}"
+  printf '%b\n' "${BRAN} 5) Detener todos los puertos${RESET}"
+  printf '%b\n' "${BRAN} 6) Desinstalar HCR${RESET}"
+  printf '%b\n' "${BRAN} 0) Salir${RESET}"
+  bar
+  printf '%b' "${AMARILLO}Ingresa una opción: ${RESET}"
+  read -r option
+  case "$option" in
+    1) configure_ports ;;
+    2) status_menu ;;
+    3) restart_all ;;
+    4) logs_menu ;;
+    5) stop_all ;;
+    6) uninstall_menu ;;
+    0) clear; exit 0 ;;
+    *) printf '%b\n' "${ROJO}Opción inválida.${RESET}"; sleep 1 ;;
+  esac
+done
