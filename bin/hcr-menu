@@ -461,29 +461,40 @@ remove_port() {
 
 uninstall_server() {
   header
-  printf '%b\n' "${ROJO}Esto detendrá y quitará el servicio HCR Server.${RESET}"
+  printf '%b\n' "${ROJO}Esto eliminará completamente HCR, sus servicios, archivos, menú y BBR + FQ.${RESET}"
+  printf '%b\n' "${AMARILLO}No modificará el firewall ni otros servicios del VPS.${RESET}"
   printf '%b' "${AMARILLO}¿Confirmar? [S/N]: ${RESET}"
-  local answer
+  local answer unit_file service source
   read -r answer
   case "$answer" in
     S|s)
-      if [[ -n "$INSTALL_SCRIPT" && -f "$INSTALL_SCRIPT" ]]; then
-        bash "$INSTALL_SCRIPT" --uninstall || true
-      else
-        systemctl disable --now "$SERVICE" >/dev/null 2>&1 || true
-        rm -f /etc/systemd/system/$SERVICE
-        systemctl daemon-reload
-      fi
-      local unit_file service
-      for unit_file in /etc/systemd/system/hcr-server*.service /root/hcr-server-*.service; do
+      for unit_file in /etc/systemd/system/hcr-server*.service /etc/systemd/system/hcr-*.service; do
         [[ -e "$unit_file" ]] || continue
         service=$(basename "$unit_file")
         service=${service%.service}
         systemctl disable --now "$service.service" >/dev/null 2>&1 || true
+        source=$(readlink -f "$unit_file" 2>/dev/null || true)
         rm -f "$unit_file"
+        [[ -n "$source" && "$source" != "$unit_file" ]] && rm -f "$source"
       done
       systemctl daemon-reload
-      printf '%b\n' "${VERDE}Servicio HCR Server desinstalado.${RESET}"
+      rm -f \
+        /root/install.sh \
+        /root/bin/hcr-server \
+        /root/bin/hcr-menu \
+        /root/hcr-server*.service \
+        /root/hcr-*.service \
+        /usr/local/bin/hcr-menu \
+        /usr/local/bin/hcr \
+        /usr/local/lib/hcr-server \
+        /usr/local/lib/hcr-install.sh \
+        /etc/systemd/system/hcr.service
+      rm -rf /etc/hcr-new-game
+      rm -f /etc/sysctl.d/99-hcr-performance.conf /etc/modules-load.d/hcr-bbr.conf
+      sysctl -w net.ipv4.tcp_congestion_control=cubic >/dev/null 2>&1 || true
+      sysctl -w net.core.default_qdisc=fq_codel >/dev/null 2>&1 || true
+      sysctl --system >/dev/null 2>&1 || true
+      printf '%b\n' "${VERDE}HCR, sus archivos y BBR + FQ fueron eliminados completamente.${RESET}"
       exit 0
       ;;
     *) printf '%b\n' "${CIAN}Operación cancelada.${RESET}"; pause_menu ;;
@@ -506,7 +517,7 @@ while true; do
   printf '%b\n' "${BRAN} 8) Reiniciar HCR Server${RESET}"
   printf '%b\n' "${BRAN} 9) Ver registros${RESET}"
   printf '%b\n' "${BRAN} 10) Eliminar un puerto HCR${RESET}"
-  printf '%b\n' "${BRAN} 11) Desinstalar HCR Server${RESET}"
+  printf '%b\n' "${BRAN} 11) Desinstalar completamente HCR${RESET}"
   printf '%b\n' "${BRAN} 12) Activar High Performance (BBR + FQ)${RESET}"
   printf '%b\n' "${BRAN} 13) Desactivar High Performance${RESET}"
   printf '%b\n' "${BRAN} 0) Salir${RESET}"
