@@ -1,17 +1,27 @@
-#!/bin/bash
+#!/usr/bin/env bash
 set -u
+
+SERVICE="hcr-server.service"
+INSTALL_SCRIPT="${HCR_INSTALL_SCRIPT:-}"
 
 if [[ "${EUID}" -ne 0 ]]; then
   echo "Ejecuta el menú como root: sudo hcr-menu"
   exit 1
 fi
 
+if [[ -z "$INSTALL_SCRIPT" ]]; then
+  for candidate in /root/install.sh /usr/local/lib/hcr-install.sh; do
+    if [[ -x "$candidate" || -f "$candidate" ]]; then
+      INSTALL_SCRIPT="$candidate"
+      break
+    fi
+  done
+fi
+
 BRAN='\033[1;37m'
 ROJO='\033[1;91m'
 VERDE='\033[1;92m'
 AMARILLO='\033[1;93m'
-AZUL='\033[1;94m'
-MAGENTA='\033[1;95m'
 CIAN='\033[1;96m'
 RESET='\033[0m'
 
@@ -20,7 +30,7 @@ header() {
   clear
   bar
   printf '%b\n' "${AMARILLO}              ADMINISTRADOR HCR - MX-NEW-GAME${RESET}"
-  printf '%b\n' "${CIAN}          RELAY MULTI-PUERTO HTTP/SSH${RESET}"
+  printf '%b\n' "${CIAN}                 HCR SERVER${RESET}"
   bar
 }
 pause_menu() {
@@ -28,66 +38,97 @@ pause_menu() {
   read -r
 }
 
-service_list() {
-  systemctl list-units --type=service --all 'hcr-*.service' --no-legend --no-pager 2>/dev/null || true
+active_ports() {
+  ss -ltnpH 2>/dev/null | awk '
+    /users:\(\("hcr-server/ {
+      address = $4
+      sub(/^.*:/, "", address)
+      print address
+    }
+  ' | sort -n -u || true
+}
+
+show_active_main() {
+  local ports port
+  ports="$(active_ports)"
+  if [[ -n "$ports" ]]; then
+    while IFS= read -r port; do
+      [[ -n "$port" ]] && printf '%b\n' "${VERDE}Puerto ${port} activo${RESET}"
+    done <<< "$ports"
+  else
+    printf '%b\n' "${ROJO}No hay puertos HCR activos.${RESET}"
+  fi
+}
+
+service_port() {
+  local unit="/etc/systemd/system/$SERVICE"
+  [[ -f "$unit" ]] || return 0
+  sed -nE 's/.*--listen :([0-9]+).*/\1/p' "$unit" | head -n1
+}
+
+service_target() {
+  local unit="/etc/systemd/system/$SERVICE"
+  [[ -f "$unit" ]] || return 0
+  sed -nE 's/.*--target ([^ ]+).*/\1/p' "$unit" | head -n1
+}
+
+service_transport() {
+  local unit="/etc/systemd/system/$SERVICE"
+  [[ -f "$unit" ]] || return 0
+  sed -nE 's/.*--transport ([^ ]+).*/\1/p' "$unit" | head -n1
 }
 
 status_menu() {
   header
-  printf '%b\n' "${AMARILLO}ESTADO DE LOS SERVICIOS Y PUERTOS${RESET}"
+  printf '%b\n' "${AMARILLO}ESTADO DE HCR SERVER${RESET}"
   bar
-  local found=0
-  printf '%b\n' "${BRAN}PUERTO   ACTIVACIÓN   SERVICIO    ESCUCHA${RESET}"
-  printf '%b\n' "${BRAN}-------  -----------  ----------  -------${RESET}"
-  shopt -s nullglob
-  local service_file service port enabled active listening
-  local service_files=(/etc/systemd/system/hcr-*.service)
-  for service_file in "${service_files[@]}"; do
-    found=1
-    service=$(basename "$service_file" .service)
-    port=${service#hcr-}
-    enabled=$(systemctl is-enabled "$service" 2>/dev/null || echo disabled)
-    active=$(systemctl is-active "$service" 2>/dev/null || echo inactive)
-    if ss -ltnH "sport = :${port}" 2>/dev/null | grep -q .; then
-      listening="EN USO"
-    else
-      listening="LIBRE"
-    fi
-    if [[ "$enabled" == "enabled" && "$active" == "active" && "$listening" == "EN USO" ]]; then
-      printf '%b\n' "${VERDE}${port}  ACTIVADO     ACTIVO      ${listening}${RESET}"
-    elif [[ "$enabled" == "enabled" || "$active" == "active" ]]; then
-      printf '%b\n' "${AMARILLO}${port}  ${enabled^^}  ${active^^}  ${listening}${RESET}"
-    else
-      printf '%b\n' "${ROJO}${port}  DESACTIVADO  DETENIDO    ${listening}${RESET}"
-    fi
-  done
-  shopt -u nullglob
-  if [[ "$found" -eq 0 ]]; then
-    printf '%b\n' "${ROJO}No hay servicios HCR configurados.${RESET}"
-  fi
-  printf '\n%b\n' "${CIAN}PUERTOS HCR EN USO SEGÚN SS${RESET}"
-  local sockets
-  sockets=$(ss -ltnpH 2>/dev/null | grep -E 'hcr-server|hcr-[0-9]+|users:\(\("hcr' || true)
-  if [[ -n "$sockets" ]]; then
-    printf '%b\n' "${VERDE}${sockets}${RESET}"
-  else
-    printf '%b\n' "${ROJO}No hay sockets HCR detectados en escucha.${RESET}"
-  fi
+  printf '%b\n' "${BRAN}Servicio: ${SERVICE}${RESET}"
+  printf '%b\n' "${BRAN}Estado: $(systemctl is-active "$SERVICE" 2>/dev/null || echo detenido)${RESET}"
+  printf '%b\n' "${BRAN}Activación: $(systemctl is-enabled "$SERVICE" 2>/dev/null || echo desactivado)${RESET}"
+  printf '%b\n' "${BRAN}Puerto configurado: $(service_port || echo desconocido)${RESET}"
+  printf '%b\n' "${BRAN}Transporte: $(service_transport || echo desconocido)${RESET}"
+  printf '%b\n' "${BRAN}Destino: $(service_target || echo desconocido)${RESET}"
+  printf '\n%b\n' "${CIAN}Puertos escuchando:${RESET}"
+  show_active_main
   pause_menu
 }
 
-configure_ports() {
+configure_server() {
   header
-  printf '%b\n' "${AMARILLO}CONFIGURAR VARIOS PUERTOS${RESET}"
+  printf '%b\n' "${AMARILLO}CONFIGURAR HCR SERVER${RESET}"
   bar
-  printf '%b' "${BRAN}Puertos HCR separados por comas (ej. 80,8080,8443): ${RESET}"
-  read -r ports
-  [[ -n "$ports" ]] || { printf '%b\n' "${ROJO}No se introdujeron puertos.${RESET}"; pause_menu; return; }
-  printf '%b' "${BRAN}Puerto SSH de destino [22]: ${RESET}"
-  read -r ssh_port
-  ssh_port=${ssh_port:-22}
-  printf '%b\n' "${CIAN}Activando: ${ports} -> SSH ${ssh_port}${RESET}"
-  if hcr --on --port "$ports" --ssh "$ssh_port"; then
+  if [[ -z "$INSTALL_SCRIPT" || ! -f "$INSTALL_SCRIPT" ]]; then
+    printf '%b\n' "${ROJO}No se encontró el instalador. Define HCR_INSTALL_SCRIPT o instala /root/install.sh.${RESET}"
+    pause_menu
+    return
+  fi
+  local port transport target cert key
+  printf '%b' "${BRAN}Puerto [$(service_port || echo 8080)]: ${RESET}"
+  read -r port
+  port=${port:-$(service_port || echo 8080)}
+  [[ "$port" =~ ^[0-9]+$ && "$port" -ge 1 && "$port" -le 65535 ]] || {
+    printf '%b\n' "${ROJO}Puerto inválido.${RESET}"; pause_menu; return;
+  }
+  printf '%b' "${BRAN}Transporte (plain/tls/auto) [$(service_transport || echo plain)]: ${RESET}"
+  read -r transport
+  transport=${transport:-$(service_transport || echo plain)}
+  [[ "$transport" == plain || "$transport" == tls || "$transport" == auto ]] || {
+    printf '%b\n' "${ROJO}Transporte inválido.${RESET}"; pause_menu; return;
+  }
+  printf '%b' "${BRAN}Destino SSH [$(service_target || echo 127.0.0.1:22)]: ${RESET}"
+  read -r target
+  target=${target:-$(service_target || echo 127.0.0.1:22)}
+  local -a args=(--port "$port" --transport "$transport" --target "$target")
+  if [[ "$transport" != plain ]]; then
+    printf '%b' "${BRAN}Certificado TLS [fullchain.pem]: ${RESET}"
+    read -r cert
+    cert=${cert:-fullchain.pem}
+    printf '%b' "${BRAN}Clave TLS [privkey.pem]: ${RESET}"
+    read -r key
+    key=${key:-privkey.pem}
+    args+=(--tls-cert "$cert" --tls-key "$key")
+  fi
+  if bash "$INSTALL_SCRIPT" "${args[@]}"; then
     printf '%b\n' "${VERDE}Configuración aplicada correctamente.${RESET}"
   else
     printf '%b\n' "${ROJO}No se pudo aplicar la configuración.${RESET}"
@@ -95,92 +136,74 @@ configure_ports() {
   pause_menu
 }
 
-stop_all() {
+start_server() {
   header
-  if hcr --off; then
-    printf '%b\n' "${VERDE}Todos los puertos HCR fueron detenidos.${RESET}"
-  else
-    printf '%b\n' "${ROJO}No se pudo detener HCR.${RESET}"
-  fi
+  systemctl enable --now "$SERVICE" && printf '%b\n' "${VERDE}HCR Server iniciado.${RESET}" || printf '%b\n' "${ROJO}No se pudo iniciar HCR Server.${RESET}"
   pause_menu
 }
 
-restart_all() {
+stop_server() {
   header
-  local restarted=0
-  while IFS= read -r service; do
-    [[ -n "$service" ]] || continue
-    systemctl restart "$service" && {
-      printf '%b\n' "${VERDE}Reiniciado: ${service}${RESET}"
-      restarted=1
-    }
-  done < <(systemctl list-units --type=service --state=active --all 'hcr-*.service' --no-legend --no-pager 2>/dev/null | awk '{print $1}')
-  [[ "$restarted" -eq 1 ]] || printf '%b\n' "${ROJO}No hay servicios HCR activos.${RESET}"
+  systemctl disable --now "$SERVICE" && printf '%b\n' "${VERDE}HCR Server detenido.${RESET}" || printf '%b\n' "${ROJO}No se pudo detener HCR Server.${RESET}"
   pause_menu
 }
 
-show_active_ports_main() {
-  local active_ports port
-  active_ports=$(ss -ltnpH 2>/dev/null | awk '
-    /users:\(\("hcr-server/ || /users:\(\("hcr-/ {
-      address = $4
-      sub(/^.*:/, "", address)
-      print address
-    }
-  ' | sort -n -u || true)
-  if [[ -n "$active_ports" ]]; then
-    while IFS= read -r port; do
-      [[ -n "$port" ]] && printf '%b\n' "${VERDE}Puerto ${port} activo${RESET}"
-    done <<< "$active_ports"
-  else
-    printf '%b\n' "${ROJO}No hay puertos HCR activos.${RESET}"
-  fi
+restart_server() {
+  header
+  systemctl restart "$SERVICE" && printf '%b\n' "${VERDE}HCR Server reiniciado.${RESET}" || printf '%b\n' "${ROJO}No se pudo reiniciar HCR Server.${RESET}"
+  pause_menu
 }
 
 logs_menu() {
   header
-  printf '%b' "${BRAN}Puerto del servicio para ver logs (ej. 8080): ${RESET}"
-  read -r port
-  if [[ "$port" =~ ^[0-9]+$ ]]; then
-    journalctl -u "hcr-${port}.service" -n 80 --no-pager
-  else
-    printf '%b\n' "${ROJO}Puerto inválido.${RESET}"
-  fi
+  journalctl -u "$SERVICE" -n 80 --no-pager
   pause_menu
 }
 
-uninstall_menu() {
+uninstall_server() {
   header
-  printf '%b\n' "${ROJO}Esta opción detendrá y eliminará los componentes HCR instalados.${RESET}"
+  printf '%b\n' "${ROJO}Esto detendrá y quitará el servicio HCR Server.${RESET}"
   printf '%b' "${AMARILLO}¿Confirmar? [S/N]: ${RESET}"
+  local answer
   read -r answer
   case "$answer" in
-    S|s) /usr/local/bin/hcr-install --uninstall 2>/dev/null || { hcr --off || true; rm -f /usr/local/bin/hcr-menu /usr/local/bin/hcr /usr/local/lib/hcr-server; }; printf '%b\n' "${VERDE}Desinstalación solicitada.${RESET}"; exit 0 ;;
+    S|s)
+      if [[ -n "$INSTALL_SCRIPT" && -f "$INSTALL_SCRIPT" ]]; then
+        bash "$INSTALL_SCRIPT" --uninstall || true
+      else
+        systemctl disable --now "$SERVICE" >/dev/null 2>&1 || true
+        rm -f /etc/systemd/system/$SERVICE
+        systemctl daemon-reload
+      fi
+      printf '%b\n' "${VERDE}Servicio HCR Server desinstalado.${RESET}"
+      exit 0
+      ;;
     *) printf '%b\n' "${CIAN}Operación cancelada.${RESET}"; pause_menu ;;
   esac
 }
 
 while true; do
   header
-  show_active_ports_main
-  printf '\n'
-  printf '%b\n' "${BRAN} 1) Configurar o añadir varios puertos${RESET}"
-  printf '%b\n' "${BRAN} 2) Ver estado de los servicios${RESET}"
-  printf '%b\n' "${BRAN} 3) Reiniciar todos los servicios${RESET}"
-  printf '%b\n' "${BRAN} 4) Ver registros de un puerto${RESET}"
-  printf '%b\n' "${BRAN} 5) Detener todos los puertos${RESET}"
-  printf '%b\n' "${BRAN} 6) Desinstalar HCR${RESET}"
+  show_active_main
+  printf '\n%b\n' "${BRAN} 1) Configurar puerto, transporte y destino SSH${RESET}"
+  printf '%b\n' "${BRAN} 2) Ver estado de HCR Server${RESET}"
+  printf '%b\n' "${BRAN} 3) Iniciar HCR Server${RESET}"
+  printf '%b\n' "${BRAN} 4) Detener HCR Server${RESET}"
+  printf '%b\n' "${BRAN} 5) Reiniciar HCR Server${RESET}"
+  printf '%b\n' "${BRAN} 6) Ver registros${RESET}"
+  printf '%b\n' "${BRAN} 7) Desinstalar HCR Server${RESET}"
   printf '%b\n' "${BRAN} 0) Salir${RESET}"
   bar
   printf '%b' "${AMARILLO}Ingresa una opción: ${RESET}"
   read -r option
   case "$option" in
-    1) configure_ports ;;
+    1) configure_server ;;
     2) status_menu ;;
-    3) restart_all ;;
-    4) logs_menu ;;
-    5) stop_all ;;
-    6) uninstall_menu ;;
+    3) start_server ;;
+    4) stop_server ;;
+    5) restart_server ;;
+    6) logs_menu ;;
+    7) uninstall_server ;;
     0) clear; exit 0 ;;
     *) printf '%b\n' "${ROJO}Opción inválida.${RESET}"; sleep 1 ;;
   esac

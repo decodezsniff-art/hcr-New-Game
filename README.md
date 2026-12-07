@@ -43,7 +43,13 @@ sudo bash install.sh --uninstall
 
 ## Menú interactivo
 
-El instalador adjunto no instala el menú multi-puerto anterior. El servicio instalado se administra con systemd:
+El instalador instala `bin/hcr-menu` en `/usr/local/bin/hcr-menu` cuando ese archivo está presente. El menú es compatible con `hcr-server.service` y permite configurar un puerto, transporte, destino SSH, iniciar, detener, reiniciar, consultar registros y desinstalar el servicio:
+
+```bash
+sudo hcr-menu
+```
+
+También puedes consultar el servicio directamente:
 
 ```bash
 sudo systemctl status hcr-server.service --no-pager

@@ -147,6 +147,9 @@ EOF
 
 install_service() {
 	[ -f "$BINARY_PATH" ] && [ -x "$BINARY_PATH" ] || fail "Place an executable bin/hcr-server in this repository."
+	if [ -f "$SCRIPT_DIR/bin/hcr-menu" ]; then
+		install -m 0755 "$SCRIPT_DIR/bin/hcr-menu" /usr/local/bin/hcr-menu
+	fi
 	validate_download_frame
 	if [[ "$TLS_CERT_PATH" != /* ]]; then TLS_CERT_PATH="$SCRIPT_DIR/${TLS_CERT_PATH#./}"; fi
 	if [[ "$TLS_KEY_PATH" != /* ]]; then TLS_KEY_PATH="$SCRIPT_DIR/${TLS_KEY_PATH#./}"; fi
