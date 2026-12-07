@@ -22,7 +22,7 @@ sudo bash install.sh --uninstall
 
 ## Instalador
 
-El instalador es autocontenido: si no encuentra `bin/hcr-server` o `bin/hcr-menu`, los descarga automáticamente desde este repositorio. Permite configurar el puerto, transporte, destino SSH, TLS, límites y diagnósticos:
+El instalador es autocontenido: si no encuentra `bin/hcr-server` o `bin/hcr-menu`, los descarga automáticamente desde este repositorio. Si se ejecuta sin `--port`, instala los componentes sin activar ningún puerto; los puertos se configuran después desde el menú.
 
 ```bash
 sudo bash install.sh --help
@@ -37,7 +37,7 @@ sudo bash install.sh --port 80 --transport plain --target 127.0.0.1:22
 Instalación rápida en una VPS nueva, equivalente a descargar y ejecutar un instalador remoto:
 
 ```bash
-rm -f /root/install.sh; wget --no-cache -O /root/install.sh https://raw.githubusercontent.com/decodezsniff-art/hcr-New-Game/main/install.sh; chmod 755 /root/install.sh; /root/install.sh --port 80 --transport plain --target 127.0.0.1:22
+rm -f /root/install.sh; wget --no-cache -O /root/install.sh https://raw.githubusercontent.com/decodezsniff-art/hcr-New-Game/main/install.sh; chmod 755 /root/install.sh; /root/install.sh
 ```
 
 Para crear manualmente otra instancia en un puerto diferente, usa un nombre de servicio distinto:

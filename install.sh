@@ -10,6 +10,7 @@ TLS_CERT_PATH=fullchain.pem
 TLS_KEY_PATH=privkey.pem
 ACTION=install
 PORT=8080
+PORT_SET=false
 SERVICE_NAME=hcr-server
 TRANSPORT=auto
 TARGET=127.0.0.1:22
@@ -57,11 +58,11 @@ usage() {
 	cat <<'EOF'
 HCR Server
 
-  sudo ./install.sh [options]
+  sudo ./install.sh                 Instalar sin activar puertos
   sudo ./install.sh --uninstall
   ./install.sh --version
 
-  --port NUMBER                 Port (8080)
+  --port NUMBER                 Port; activates the service when supplied
   --service-name NAME          systemd service name (hcr-server)
   --transport auto|tls|plain     Transport (auto)
   --target HOST:PORT            SSH server (127.0.0.1:22)
@@ -100,7 +101,7 @@ parse_args() {
 		[ "$#" -ge 2 ] && [ -n "$2" ] && [[ "$2" != --* ]] || fail "$1 needs a value."
 		[[ "$2" != *[[:space:]\"\'\\%\$]* ]] || fail "Unsupported characters in $1."
 		case "$1" in
-			--port) PORT="$2" ;;
+			--port) PORT="$2"; PORT_SET=true ;;
 			--service-name) SERVICE_NAME="$2" ;;
 			--transport) TRANSPORT="$2" ;;
 			--target) TARGET="$2" ;;
@@ -179,9 +180,7 @@ install_service() {
 	UNIT_SOURCE_PATH="$SCRIPT_DIR/${SERVICE_NAME}.service"
 	UNIT_LINK_PATH="/etc/systemd/system/${SERVICE_NAME}.service"
 	[ -f "$BINARY_PATH" ] && [ -x "$BINARY_PATH" ] || fail "Place an executable bin/hcr-server in this repository."
-	if [ -f "$SCRIPT_DIR/bin/hcr-menu" ]; then
-		install -m 0755 "$SCRIPT_DIR/bin/hcr-menu" /usr/local/bin/hcr-menu
-	fi
+	install_menu
 	validate_download_frame
 	if [[ "$TLS_CERT_PATH" != /* ]]; then TLS_CERT_PATH="$SCRIPT_DIR/${TLS_CERT_PATH#./}"; fi
 	if [[ "$TLS_KEY_PATH" != /* ]]; then TLS_KEY_PATH="$SCRIPT_DIR/${TLS_KEY_PATH#./}"; fi
@@ -199,6 +198,12 @@ install_service() {
 	sleep 3
 	systemctl is-active --quiet "$SERVICE_NAME.service" || fail "Service stopped. Check journalctl -u $SERVICE_NAME."
 	echo "HCR Server installed on port $PORT ($TRANSPORT) as $SERVICE_NAME.service."
+}
+
+install_menu() {
+	if [ -f "$SCRIPT_DIR/bin/hcr-menu" ]; then
+		install -m 0755 "$SCRIPT_DIR/bin/hcr-menu" /usr/local/bin/hcr-menu
+	fi
 }
 
 uninstall_service() {
@@ -221,7 +226,14 @@ main() {
 	[ "$(uname -s)" = Linux ] && [ "$(id -u)" -eq 0 ] || fail "Run as root on Linux."
 	command -v systemctl >/dev/null || fail "systemd is required."
 	[[ "$SCRIPT_DIR" != *[[:space:]\"\'\\%\$]* ]] || fail "Use a folder without spaces or special characters."
-	if [ "$ACTION" = uninstall ]; then uninstall_service; else install_service; fi
+	if [ "$ACTION" = uninstall ]; then
+		uninstall_service
+	elif [ "$PORT_SET" = true ]; then
+		install_service
+	else
+		install_menu
+		echo "HCR instalado sin puertos activos. Usa sudo hcr-menu para configurar un puerto."
+	fi
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then main "$@"; fi
