@@ -2,6 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+REPO_URL="${HCR_REPO_URL:-https://raw.githubusercontent.com/decodezsniff-art/hcr-New-Game/main}"
 BINARY_PATH="$SCRIPT_DIR/bin/hcr-server"
 UNIT_SOURCE_PATH=""
 UNIT_LINK_PATH=""
@@ -21,6 +22,31 @@ MAX_CONNECTIONS=""
 MAX_SESSIONS=""
 MAX_SESSIONS_PER_IP=""
 TEMP_UNIT=""
+
+fetch_file() {
+	local url="$1" output="$2"
+	if command -v curl >/dev/null 2>&1; then
+		curl -fsSL --retry 3 --connect-timeout 10 --max-time 120 -o "$output" "$url"
+	elif command -v wget >/dev/null 2>&1; then
+		wget --no-cache --https-only --timeout=20 --tries=3 -O "$output" "$url"
+	else
+		fail "Se necesita curl o wget para descargar los componentes."
+	fi
+}
+
+ensure_assets() {
+	mkdir -p "$SCRIPT_DIR/bin"
+	if [ ! -x "$BINARY_PATH" ]; then
+		echo "Descargando hcr-server..."
+		fetch_file "$REPO_URL/bin/hcr-server" "$BINARY_PATH"
+		chmod 0755 "$BINARY_PATH"
+	fi
+	if [ ! -f "$SCRIPT_DIR/bin/hcr-menu" ]; then
+		echo "Descargando hcr-menu..."
+		fetch_file "$REPO_URL/bin/hcr-menu" "$SCRIPT_DIR/bin/hcr-menu"
+		chmod 0755 "$SCRIPT_DIR/bin/hcr-menu"
+	fi
+}
 
 fail() {
 	echo "Error: $*" >&2
@@ -188,6 +214,9 @@ main() {
 	[[ "$SERVICE_NAME" =~ ^[a-zA-Z0-9_.@-]+$ ]] || fail "Invalid service name."
 	UNIT_SOURCE_PATH="$SCRIPT_DIR/${SERVICE_NAME}.service"
 	UNIT_LINK_PATH="/etc/systemd/system/${SERVICE_NAME}.service"
+	if [ "$ACTION" != uninstall ]; then
+		ensure_assets
+	fi
 	if [ "$ACTION" = version ]; then "$BINARY_PATH" -version; return; fi
 	[ "$(uname -s)" = Linux ] && [ "$(id -u)" -eq 0 ] || fail "Run as root on Linux."
 	command -v systemctl >/dev/null || fail "systemd is required."

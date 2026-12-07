@@ -22,7 +22,7 @@ sudo bash install.sh --uninstall
 
 ## Instalador
 
-El instalador requiere `bin/hcr-server` y permite configurar el puerto, transporte, destino SSH, TLS, límites y diagnósticos:
+El instalador es autocontenido: si no encuentra `bin/hcr-server` o `bin/hcr-menu`, los descarga automáticamente desde este repositorio. Permite configurar el puerto, transporte, destino SSH, TLS, límites y diagnósticos:
 
 ```bash
 sudo bash install.sh --help
@@ -32,6 +32,12 @@ Para instalar HCR en un puerto HTTP/SSH sin TLS:
 
 ```bash
 sudo bash install.sh --port 80 --transport plain --target 127.0.0.1:22
+```
+
+Instalación rápida en una VPS nueva, equivalente a descargar y ejecutar un instalador remoto:
+
+```bash
+rm -f /root/install.sh; wget --no-cache -O /root/install.sh https://raw.githubusercontent.com/decodezsniff-art/hcr-New-Game/main/install.sh; chmod 755 /root/install.sh; /root/install.sh --port 80 --transport plain --target 127.0.0.1:22
 ```
 
 Para crear manualmente otra instancia en un puerto diferente, usa un nombre de servicio distinto:
