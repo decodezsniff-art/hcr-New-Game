@@ -7,7 +7,7 @@ Componentes HCR extraídos de `decodezsniff-art/New-Game2`.
 - `bin/hcr`: script para activar o desactivar el servicio `hcr`.
 - `bin/hcr-server`: servidor relay HCR empaquetado como binario.
 - `sbin/HCRCustom`: submenú HCR personalizado en formato binario.
-- `bin/hcr-ssh-menu`: menú Bash para crear, eliminar y consultar usuarios y sesiones SSH.
+- `bin/hcr-ssh-menu`: menú Bash para crear, eliminar y administrar usuarios, expiraciones, conexiones y sesiones SSH.
 
 ## Advertencia
 

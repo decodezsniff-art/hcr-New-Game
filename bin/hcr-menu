@@ -5,6 +5,10 @@ SERVICE="hcr-server.service"
 INSTALL_SCRIPT="${HCR_INSTALL_SCRIPT:-}"
 DEFAULTS_FILE=/etc/hcr-server-defaults.conf
 SSH_MENU="${HCR_SSH_MENU:-/usr/local/bin/hcr-ssh-menu}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+if [[ ! -x "$SSH_MENU" && -x "$SCRIPT_DIR/hcr-ssh-menu" ]]; then
+  SSH_MENU="$SCRIPT_DIR/hcr-ssh-menu"
+fi
 
 if [[ "${EUID}" -ne 0 ]]; then
   echo "Ejecuta el menú como root: sudo hcr-menu"
