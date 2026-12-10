@@ -77,7 +77,7 @@ select_managed_user() {
 }
 
 create_user() {
-  local user password password2 days expiration
+  local user password days expiration
 
   read -r -p "Nombre del usuario: " user
   if ! valid_username "$user"; then
@@ -91,10 +91,8 @@ create_user() {
 
   read -r -s -p "Contraseña: " password
   echo
-  read -r -s -p "Repite la contraseña: " password2
-  echo
-  if [[ -z "$password" || "$password" != "$password2" ]]; then
-    echo "Las contraseñas están vacías o no coinciden."
+  if [[ -z "$password" ]]; then
+    echo "La contraseña no puede estar vacía."
     return
   fi
 
