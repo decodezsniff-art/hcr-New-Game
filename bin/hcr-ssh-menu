@@ -3,6 +3,7 @@
 set -u
 
 readonly MIN_UID=1000
+readonly MAX_DAYS=3650
 
 require_root() {
   if [[ "${EUID}" -ne 0 ]]; then
@@ -23,7 +24,56 @@ is_managed_user() {
   local user="$1" uid shell
   uid="$(id -u "$user" 2>/dev/null || true)"
   shell="$(getent passwd "$user" | awk -F: '{print $7}')"
-  [[ -n "$uid" && "$uid" -ge "$MIN_UID" && "$user" != "root" && "$shell" != "/usr/sbin/nologin" && "$shell" != "/sbin/nologin" && "$shell" != "/bin/false" && "$shell" != "/usr/bin/false" ]]
+  [[ -n "$uid" && "$uid" -ge "$MIN_UID" && "$user" != "root" \
+    && "$shell" != "/usr/sbin/nologin" && "$shell" != "/sbin/nologin" \
+    && "$shell" != "/bin/false" && "$shell" != "/usr/bin/false" ]]
+}
+
+account_expiry() {
+  chage -l "$1" 2>/dev/null | awk -F: '/Account expires/ {gsub(/^ +/, "", $2); print $2}'
+}
+
+account_status() {
+  local status
+  status="$(passwd -S "$1" 2>/dev/null | awk '{print $2}')"
+  case "$status" in
+    P) echo "ACTIVO" ;;
+    L) echo "BLOQUEADO" ;;
+    NP) echo "SIN_CLAVE" ;;
+    *) echo "DESCONOCIDO" ;;
+  esac
+}
+
+read_duration() {
+  local days
+  read -r -p "Días de duración [30, 0 = sin vencimiento]: " days
+  days=${days:-30}
+  if [[ ! "$days" =~ ^[0-9]+$ || "$days" -gt "$MAX_DAYS" ]]; then
+    echo "Duración inválida. Usa un número entre 0 y $MAX_DAYS." >&2
+    return 1
+  fi
+  REPLY_DAYS="$days"
+}
+
+apply_expiration() {
+  local user="$1" days="$2" expiration
+  if (( days == 0 )); then
+    expiration="sin vencimiento"
+    chage -E -1 "$user" || return 1
+  else
+    expiration="$(date -d "+${days} days" +%F)" || return 1
+    chage -E "$expiration" "$user" || return 1
+  fi
+  REPLY_EXPIRATION="$expiration"
+}
+
+select_managed_user() {
+  local prompt="$1"
+  read -r -p "$prompt" SELECTED_USER
+  if ! valid_username "$SELECTED_USER" || ! is_managed_user "$SELECTED_USER"; then
+    echo "El usuario no existe o no es una cuenta normal gestionada por este menú." >&2
+    return 1
+  fi
 }
 
 create_user() {
@@ -39,13 +89,8 @@ create_user() {
     return
   fi
 
-  read -r -p "Días de duración [30, 0 = sin vencimiento]: " days
-  days=${days:-30}
-  if [[ ! "$days" =~ ^[0-9]+$ || "$days" -gt 3650 ]]; then
-    echo "Duración inválida. Usa un número entre 0 y 3650."
-    return
-  fi
-
+  read_duration || return
+  days="$REPLY_DAYS"
   read -r -s -p "Contraseña: " password
   echo
   read -r -s -p "Repite la contraseña: " password2
@@ -60,42 +105,24 @@ create_user() {
     return
   fi
 
-  if printf '%s:%s\n' "$user" "$password" | chpasswd; then
-    if (( days == 0 )); then
-      expiration="sin vencimiento"
-      if ! chage -E -1 "$user"; then
-        userdel --remove "$user" >/dev/null 2>&1 || true
-        echo "No se pudo configurar la expiración; se deshizo la creación."
-        return
-      fi
-    else
-      expiration="$(date -d "+${days} days" +%F)"
-      if ! chage -E "$expiration" "$user"; then
-        userdel --remove "$user" >/dev/null 2>&1 || true
-        echo "No se pudo configurar la expiración; se deshizo la creación."
-        return
-      fi
-    fi
+  if printf '%s:%s\n' "$user" "$password" | chpasswd \
+    && apply_expiration "$user" "$days"; then
+    expiration="$REPLY_EXPIRATION"
     passwd -u "$user" >/dev/null 2>&1 || true
     echo "Usuario creado: $user (vence: $expiration)"
   else
     userdel --remove "$user" >/dev/null 2>&1 || true
-    echo "No se pudo establecer la contraseña; se deshizo la creación."
+    echo "No se pudo configurar la contraseña o expiración; se deshizo la creación."
   fi
 }
 
 delete_user() {
   local user answer
 
-  read -r -p "Usuario que quieres eliminar: " user
-  if ! valid_username "$user" || ! getent passwd "$user" >/dev/null; then
-    echo "El usuario no existe o el nombre no es válido."
+  if ! select_managed_user "Usuario que quieres eliminar: "; then
     return
   fi
-  if ! is_managed_user "$user"; then
-    echo "Por seguridad, solo se pueden eliminar usuarios normales gestionados por este menú."
-    return
-  fi
+  user="$SELECTED_USER"
 
   read -r -p "Escribe ELIMINAR para borrar $user y su carpeta personal: " answer
   if [[ "$answer" != "ELIMINAR" ]]; then
@@ -111,18 +138,64 @@ delete_user() {
 }
 
 list_users() {
-  local found=0 user uid shell
-  printf '\n%-24s %-8s %s\n' "USUARIO" "UID" "SHELL"
-  printf '%-24s %-8s %s\n' "------------------------" "--------" "----------------"
+  local found=0 user uid shell status expiry
+  printf '\n%-20s %-7s %-12s %-22s %s\n' "USUARIO" "UID" "ESTADO" "EXPIRACIÓN" "SHELL"
+  printf '%-20s %-7s %-12s %-22s %s\n' "--------------------" "-------" "------------" "----------------------" "----------------"
 
   while IFS=: read -r user _ uid _ _ _ shell; do
     if [[ "$uid" =~ ^[0-9]+$ && "$uid" -ge "$MIN_UID" && "$user" != "nobody" ]]; then
-      printf '%-24s %-8s %s\n' "$user" "$uid" "$shell"
+      status="$(account_status "$user")"
+      expiry="$(account_expiry "$user")"
+      printf '%-20s %-7s %-12s %-22s %s\n' "$user" "$uid" "$status" "${expiry:-desconocida}" "$shell"
       found=1
     fi
   done < <(getent passwd | sort -t: -k3,3n)
 
   (( found == 1 )) || echo "No hay usuarios con UID >= $MIN_UID."
+}
+
+change_password() {
+  if ! select_managed_user "Usuario: "; then
+    return
+  fi
+  passwd "$SELECTED_USER"
+}
+
+change_expiration() {
+  local days expiration
+  if ! select_managed_user "Usuario: "; then
+    return
+  fi
+  read_duration || return
+  days="$REPLY_DAYS"
+  if apply_expiration "$SELECTED_USER" "$days"; then
+    expiration="$REPLY_EXPIRATION"
+    echo "Expiración actualizada: $SELECTED_USER (vence: $expiration)"
+  else
+    echo "No se pudo actualizar la expiración."
+  fi
+}
+
+lock_user() {
+  if ! select_managed_user "Usuario que quieres bloquear: "; then
+    return
+  fi
+  if passwd -l "$SELECTED_USER" >/dev/null; then
+    echo "Usuario bloqueado: $SELECTED_USER"
+  else
+    echo "No se pudo bloquear el usuario."
+  fi
+}
+
+unlock_user() {
+  if ! select_managed_user "Usuario que quieres desbloquear: "; then
+    return
+  fi
+  if passwd -u "$SELECTED_USER" >/dev/null; then
+    echo "Usuario desbloqueado: $SELECTED_USER"
+  else
+    echo "No se pudo desbloquear el usuario."
+  fi
 }
 
 list_sessions() {
@@ -156,9 +229,13 @@ main_menu() {
 ========================================
 1) Crear usuario SSH
 2) Eliminar usuario SSH
-3) Ver usuarios
+3) Ver usuarios, estado y expiración
 4) Ver sesiones conectadas
 5) Ver conexiones TCP de SSH
+6) Cambiar contraseña
+7) Cambiar duración de usuario
+8) Bloquear usuario
+9) Desbloquear usuario
 0) Salir
 ========================================
 MENU
@@ -169,6 +246,10 @@ MENU
       3) list_users; pause_menu ;;
       4) list_sessions; pause_menu ;;
       5) show_ssh_connections; pause_menu ;;
+      6) change_password; pause_menu ;;
+      7) change_expiration; pause_menu ;;
+      8) lock_user; pause_menu ;;
+      9) unlock_user; pause_menu ;;
       0) echo "Hasta luego."; break ;;
       *) echo "Opción inválida."; pause_menu ;;
     esac

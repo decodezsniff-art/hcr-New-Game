@@ -68,7 +68,7 @@ En el menú HCR, selecciona la opción `14) Administrar usuarios y sesiones SSH`
 sudo hcr-ssh-menu
 ```
 
-El submenú crea usuarios locales con contraseña y duración configurable, elimina usuarios normales con confirmación, lista cuentas con UID de usuario y muestra las sesiones y conexiones SSH activas. Al crear una cuenta, la duración predeterminada es de 30 días; usa `0` para dejarla sin vencimiento. No cambia `sshd_config`, no abre puertos y no habilita acceso root.
+El submenú crea usuarios locales con contraseña y duración configurable, elimina usuarios normales con confirmación, lista cuentas con estado y expiración, cambia contraseñas, cambia la duración, bloquea y desbloquea usuarios, y muestra las sesiones y conexiones SSH activas. Al crear o renovar una cuenta, la duración predeterminada es de 30 días; usa `0` para dejarla sin vencimiento. No cambia `sshd_config`, no abre puertos y no habilita acceso root.
 
 También puedes consultar el servicio directamente:
 
