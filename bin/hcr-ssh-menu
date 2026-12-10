@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+
+set -u
+
+readonly MIN_UID=1000
+
+require_root() {
+  if [[ "${EUID}" -ne 0 ]]; then
+    echo "Ejecuta este script como root: sudo $0" >&2
+    exit 1
+  fi
+}
+
+pause_menu() {
+  read -r -p $'\nPresiona Enter para continuar...' _
+}
+
+valid_username() {
+  [[ "$1" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]
+}
+
+is_managed_user() {
+  local user="$1" uid shell
+  uid="$(id -u "$user" 2>/dev/null || true)"
+  shell="$(getent passwd "$user" | awk -F: '{print $7}')"
+  [[ -n "$uid" && "$uid" -ge "$MIN_UID" && "$user" != "root" && "$shell" != "/usr/sbin/nologin" && "$shell" != "/sbin/nologin" && "$shell" != "/bin/false" && "$shell" != "/usr/bin/false" ]]
+}
+
+create_user() {
+  local user password password2
+
+  read -r -p "Nombre del usuario: " user
+  if ! valid_username "$user"; then
+    echo "Nombre inválido. Usa letras minúsculas, números, guion o guion bajo."
+    return
+  fi
+  if getent passwd "$user" >/dev/null; then
+    echo "El usuario ya existe."
+    return
+  fi
+
+  read -r -s -p "Contraseña: " password
+  echo
+  read -r -s -p "Repite la contraseña: " password2
+  echo
+  if [[ -z "$password" || "$password" != "$password2" ]]; then
+    echo "Las contraseñas están vacías o no coinciden."
+    return
+  fi
+
+  if ! useradd --create-home --shell /bin/bash -- "$user"; then
+    echo "No se pudo crear el usuario."
+    return
+  fi
+
+  if printf '%s:%s\n' "$user" "$password" | chpasswd; then
+    passwd -u "$user" >/dev/null 2>&1 || true
+    echo "Usuario creado: $user"
+  else
+    userdel --remove "$user" >/dev/null 2>&1 || true
+    echo "No se pudo establecer la contraseña; se deshizo la creación."
+  fi
+}
+
+delete_user() {
+  local user answer
+
+  read -r -p "Usuario que quieres eliminar: " user
+  if ! valid_username "$user" || ! getent passwd "$user" >/dev/null; then
+    echo "El usuario no existe o el nombre no es válido."
+    return
+  fi
+  if ! is_managed_user "$user"; then
+    echo "Por seguridad, solo se pueden eliminar usuarios normales gestionados por este menú."
+    return
+  fi
+
+  read -r -p "Escribe ELIMINAR para borrar $user y su carpeta personal: " answer
+  if [[ "$answer" != "ELIMINAR" ]]; then
+    echo "Operación cancelada."
+    return
+  fi
+
+  if userdel --remove -- "$user"; then
+    echo "Usuario eliminado: $user"
+  else
+    echo "No se pudo eliminar el usuario."
+  fi
+}
+
+list_users() {
+  local found=0 user uid shell
+  printf '\n%-24s %-8s %s\n' "USUARIO" "UID" "SHELL"
+  printf '%-24s %-8s %s\n' "------------------------" "--------" "----------------"
+
+  while IFS=: read -r user _ uid _ _ _ shell; do
+    if [[ "$uid" =~ ^[0-9]+$ && "$uid" -ge "$MIN_UID" && "$user" != "nobody" ]]; then
+      printf '%-24s %-8s %s\n' "$user" "$uid" "$shell"
+      found=1
+    fi
+  done < <(getent passwd | sort -t: -k3,3n)
+
+  (( found == 1 )) || echo "No hay usuarios con UID >= $MIN_UID."
+}
+
+list_sessions() {
+  local count
+  count="$(who 2>/dev/null | awk 'NF {n++} END {print n+0}')"
+  echo "Sesiones abiertas: $count"
+  echo
+  if (( count > 0 )); then
+    who
+  else
+    echo "No hay sesiones interactivas registradas."
+  fi
+}
+
+show_ssh_connections() {
+  echo "Conexiones TCP relacionadas con SSH:"
+  if command -v ss >/dev/null 2>&1; then
+    ss -tnp 2>/dev/null | awk 'NR == 1 || /:22[[:space:]]/ || /sshd/'
+  else
+    echo "El comando ss no está instalado."
+  fi
+}
+
+main_menu() {
+  local option
+  while true; do
+    clear 2>/dev/null || true
+    cat <<'MENU'
+========================================
+              MENÚ SSH
+========================================
+1) Crear usuario SSH
+2) Eliminar usuario SSH
+3) Ver usuarios
+4) Ver sesiones conectadas
+5) Ver conexiones TCP de SSH
+0) Salir
+========================================
+MENU
+    read -r -p "Selecciona una opción: " option
+    case "$option" in
+      1) create_user; pause_menu ;;
+      2) delete_user; pause_menu ;;
+      3) list_users; pause_menu ;;
+      4) list_sessions; pause_menu ;;
+      5) show_ssh_connections; pause_menu ;;
+      0) echo "Hasta luego."; break ;;
+      *) echo "Opción inválida."; pause_menu ;;
+    esac
+  done
+}
+
+require_root
+main_menu

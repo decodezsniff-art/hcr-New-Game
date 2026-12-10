@@ -7,6 +7,7 @@ Componentes HCR extraídos de `decodezsniff-art/New-Game2`.
 - `bin/hcr`: script para activar o desactivar el servicio `hcr`.
 - `bin/hcr-server`: servidor relay HCR empaquetado como binario.
 - `sbin/HCRCustom`: submenú HCR personalizado en formato binario.
+- `bin/hcr-ssh-menu`: menú Bash para crear, eliminar y consultar usuarios y sesiones SSH.
 
 ## Advertencia
 
@@ -55,11 +56,19 @@ sudo bash install.sh --uninstall
 
 ## Menú interactivo
 
-El instalador instala `bin/hcr-menu` en `/usr/local/bin/hcr-menu` cuando ese archivo está presente. El menú es compatible con `hcr-server.service` y permite configurar un puerto, añadir otros puertos individualmente como `hcr-server-8080.service`, ajustar `--max-download-frame` y `--download-poll-timeout` para todos los puertos, incluso antes de crear el primero, eliminar un puerto específico sin afectar los demás, activar o desactivar High Performance (BBR + FQ), iniciar, detener, reiniciar, consultar registros y desinstalar completamente HCR. La desinstalación completa elimina los archivos HCR y revierte la configuración persistente de BBR + FQ, sin modificar el firewall. Los valores aparecen arriba con el formato `max-download-frame: 16384` y `download-poll-timeout: 8s`; los nuevos puertos los heredan automáticamente.
+El instalador instala `bin/hcr-menu` en `/usr/local/bin/hcr-menu` y `bin/hcr-ssh-menu` en `/usr/local/bin/hcr-ssh-menu` cuando esos archivos están presentes. El menú es compatible con `hcr-server.service` y permite configurar un puerto, añadir otros puertos individualmente como `hcr-server-8080.service`, ajustar `--max-download-frame` y `--download-poll-timeout` para todos los puertos, incluso antes de crear el primero, eliminar un puerto específico sin afectar los demás, activar o desactivar High Performance (BBR + FQ), iniciar, detener, reiniciar, consultar registros y desinstalar completamente HCR. La desinstalación completa elimina los archivos HCR y revierte la configuración persistente de BBR + FQ, sin modificar el firewall. Los valores aparecen arriba con el formato `max-download-frame: 16384` y `download-poll-timeout: 8s`; los nuevos puertos los heredan automáticamente.
 
 ```bash
 sudo hcr-menu
 ```
+
+En el menú HCR, selecciona la opción `14) Administrar usuarios y sesiones SSH`. También puedes ejecutarlo directamente:
+
+```bash
+sudo hcr-ssh-menu
+```
+
+El submenú crea usuarios locales con contraseña, elimina usuarios normales con confirmación, lista cuentas con UID de usuario y muestra las sesiones y conexiones SSH activas. No cambia `sshd_config`, no abre puertos y no habilita acceso root.
 
 También puedes consultar el servicio directamente:
 

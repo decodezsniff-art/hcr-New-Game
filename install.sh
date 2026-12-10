@@ -47,6 +47,11 @@ ensure_assets() {
 		fetch_file "$REPO_URL/bin/hcr-menu" "$SCRIPT_DIR/bin/hcr-menu"
 		chmod 0755 "$SCRIPT_DIR/bin/hcr-menu"
 	fi
+	if [ ! -f "$SCRIPT_DIR/bin/hcr-ssh-menu" ]; then
+		echo "Descargando hcr-ssh-menu..."
+		fetch_file "$REPO_URL/bin/hcr-ssh-menu" "$SCRIPT_DIR/bin/hcr-ssh-menu"
+		chmod 0755 "$SCRIPT_DIR/bin/hcr-ssh-menu"
+	fi
 }
 
 fail() {
@@ -203,6 +208,9 @@ install_service() {
 install_menu() {
 	if [ -f "$SCRIPT_DIR/bin/hcr-menu" ]; then
 		install -m 0755 "$SCRIPT_DIR/bin/hcr-menu" /usr/local/bin/hcr-menu
+	fi
+	if [ -f "$SCRIPT_DIR/bin/hcr-ssh-menu" ]; then
+		install -m 0755 "$SCRIPT_DIR/bin/hcr-ssh-menu" /usr/local/bin/hcr-ssh-menu
 	fi
 }
 
