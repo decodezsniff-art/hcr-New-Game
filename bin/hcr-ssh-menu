@@ -89,8 +89,6 @@ create_user() {
     return
   fi
 
-  read_duration || return
-  days="$REPLY_DAYS"
   read -r -s -p "Contraseña: " password
   echo
   read -r -s -p "Repite la contraseña: " password2
@@ -99,6 +97,9 @@ create_user() {
     echo "Las contraseñas están vacías o no coinciden."
     return
   fi
+
+  read_duration || return
+  days="$REPLY_DAYS"
 
   if ! useradd --create-home --shell /bin/bash -- "$user"; then
     echo "No se pudo crear el usuario."
