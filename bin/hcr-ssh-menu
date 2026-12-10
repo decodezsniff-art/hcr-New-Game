@@ -27,7 +27,7 @@ is_managed_user() {
 }
 
 create_user() {
-  local user password password2
+  local user password password2 days expiration
 
   read -r -p "Nombre del usuario: " user
   if ! valid_username "$user"; then
@@ -36,6 +36,13 @@ create_user() {
   fi
   if getent passwd "$user" >/dev/null; then
     echo "El usuario ya existe."
+    return
+  fi
+
+  read -r -p "Días de duración [30, 0 = sin vencimiento]: " days
+  days=${days:-30}
+  if [[ ! "$days" =~ ^[0-9]+$ || "$days" -gt 3650 ]]; then
+    echo "Duración inválida. Usa un número entre 0 y 3650."
     return
   fi
 
@@ -54,8 +61,23 @@ create_user() {
   fi
 
   if printf '%s:%s\n' "$user" "$password" | chpasswd; then
+    if (( days == 0 )); then
+      expiration="sin vencimiento"
+      if ! chage -E -1 "$user"; then
+        userdel --remove "$user" >/dev/null 2>&1 || true
+        echo "No se pudo configurar la expiración; se deshizo la creación."
+        return
+      fi
+    else
+      expiration="$(date -d "+${days} days" +%F)"
+      if ! chage -E "$expiration" "$user"; then
+        userdel --remove "$user" >/dev/null 2>&1 || true
+        echo "No se pudo configurar la expiración; se deshizo la creación."
+        return
+      fi
+    fi
     passwd -u "$user" >/dev/null 2>&1 || true
-    echo "Usuario creado: $user"
+    echo "Usuario creado: $user (vence: $expiration)"
   else
     userdel --remove "$user" >/dev/null 2>&1 || true
     echo "No se pudo establecer la contraseña; se deshizo la creación."
