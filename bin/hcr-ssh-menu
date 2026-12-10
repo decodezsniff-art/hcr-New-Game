@@ -4,6 +4,8 @@ set -u
 
 readonly MIN_UID=1000
 readonly MAX_DAYS=3650
+readonly MAX_CONNECTIONS=100
+readonly LIMITS_DIR=/etc/security/limits.d
 
 require_root() {
   if [[ "${EUID}" -ne 0 ]]; then
@@ -44,6 +46,20 @@ account_status() {
   esac
 }
 
+connections_file() {
+  printf '%s/hcr-%s.conf' "$LIMITS_DIR" "$1"
+}
+
+account_connections() {
+  local file
+  file="$(connections_file "$1")"
+  if [[ -f "$file" ]]; then
+    awk 'NF >= 4 && $2 == "hard" && $3 == "maxlogins" {print $4; found=1} END {if (!found) print "sin límite"}' "$file"
+  else
+    echo "sin límite"
+  fi
+}
+
 read_duration() {
   local days
   read -r -p "Días de duración [30, 0 = sin vencimiento]: " days
@@ -53,6 +69,17 @@ read_duration() {
     return 1
   fi
   REPLY_DAYS="$days"
+}
+
+read_connections() {
+  local connections
+  read -r -p "Conexiones simultáneas [1, 0 = sin límite]: " connections
+  connections=${connections:-1}
+  if [[ ! "$connections" =~ ^[0-9]+$ || "$connections" -gt "$MAX_CONNECTIONS" ]]; then
+    echo "Límite inválido. Usa un número entre 0 y $MAX_CONNECTIONS." >&2
+    return 1
+  fi
+  REPLY_CONNECTIONS="$connections"
 }
 
 apply_expiration() {
@@ -67,6 +94,19 @@ apply_expiration() {
   REPLY_EXPIRATION="$expiration"
 }
 
+apply_connections() {
+  local user="$1" connections="$2" file
+  file="$(connections_file "$user")"
+  mkdir -p "$LIMITS_DIR"
+  if (( connections == 0 )); then
+    rm -f -- "$file"
+    return 0
+  fi
+  umask 077
+  printf '%s hard maxlogins %s\n' "$user" "$connections" > "$file" || return 1
+  chmod 0644 "$file"
+}
+
 select_managed_user() {
   local prompt="$1"
   read -r -p "$prompt" SELECTED_USER
@@ -77,7 +117,7 @@ select_managed_user() {
 }
 
 create_user() {
-  local user password days expiration
+  local user password days connections expiration connection_label
 
   read -r -p "Nombre del usuario: " user
   if ! valid_username "$user"; then
@@ -98,6 +138,8 @@ create_user() {
 
   read_duration || return
   days="$REPLY_DAYS"
+  read_connections || return
+  connections="$REPLY_CONNECTIONS"
 
   if ! useradd --create-home --shell /bin/bash -- "$user"; then
     echo "No se pudo crear el usuario."
@@ -105,13 +147,17 @@ create_user() {
   fi
 
   if printf '%s:%s\n' "$user" "$password" | chpasswd \
-    && apply_expiration "$user" "$days"; then
+    && apply_expiration "$user" "$days" \
+    && apply_connections "$user" "$connections"; then
     expiration="$REPLY_EXPIRATION"
+    connection_label="$connections"
+    (( connections == 0 )) && connection_label="sin límite"
     passwd -u "$user" >/dev/null 2>&1 || true
-    echo "Usuario creado: $user (vence: $expiration)"
+    echo "Usuario creado: $user (vence: $expiration, conexiones: $connection_label)"
   else
+    rm -f -- "$(connections_file "$user")"
     userdel --remove "$user" >/dev/null 2>&1 || true
-    echo "No se pudo configurar la contraseña o expiración; se deshizo la creación."
+    echo "No se pudo configurar la contraseña, expiración o conexiones; se deshizo la creación."
   fi
 }
 
@@ -130,6 +176,7 @@ delete_user() {
   fi
 
   if userdel --remove -- "$user"; then
+    rm -f -- "$(connections_file "$user")"
     echo "Usuario eliminado: $user"
   else
     echo "No se pudo eliminar el usuario."
@@ -137,15 +184,16 @@ delete_user() {
 }
 
 list_users() {
-  local found=0 user uid shell status expiry
-  printf '\n%-20s %-7s %-12s %-22s %s\n' "USUARIO" "UID" "ESTADO" "EXPIRACIÓN" "SHELL"
-  printf '%-20s %-7s %-12s %-22s %s\n' "--------------------" "-------" "------------" "----------------------" "----------------"
+  local found=0 user uid shell status expiry connections
+  printf '\n%-20s %-7s %-12s %-22s %-12s %s\n' "USUARIO" "UID" "ESTADO" "EXPIRACIÓN" "CONEXIONES" "SHELL"
+  printf '%-20s %-7s %-12s %-22s %-12s %s\n' "--------------------" "-------" "------------" "----------------------" "------------" "----------------"
 
   while IFS=: read -r user _ uid _ _ _ shell; do
     if [[ "$uid" =~ ^[0-9]+$ && "$uid" -ge "$MIN_UID" && "$user" != "nobody" ]]; then
       status="$(account_status "$user")"
       expiry="$(account_expiry "$user")"
-      printf '%-20s %-7s %-12s %-22s %s\n' "$user" "$uid" "$status" "${expiry:-desconocida}" "$shell"
+      connections="$(account_connections "$user")"
+      printf '%-20s %-7s %-12s %-22s %-12s %s\n' "$user" "$uid" "$status" "${expiry:-desconocida}" "$connections" "$shell"
       found=1
     fi
   done < <(getent passwd | sort -t: -k3,3n)
@@ -172,6 +220,24 @@ change_expiration() {
     echo "Expiración actualizada: $SELECTED_USER (vence: $expiration)"
   else
     echo "No se pudo actualizar la expiración."
+  fi
+}
+
+change_connections() {
+  local connections
+  if ! select_managed_user "Usuario: "; then
+    return
+  fi
+  read_connections || return
+  connections="$REPLY_CONNECTIONS"
+  if apply_connections "$SELECTED_USER" "$connections"; then
+    if (( connections == 0 )); then
+      echo "Conexiones sin límite: $SELECTED_USER"
+    else
+      echo "Límite actualizado: $SELECTED_USER ($connections conexiones simultáneas)"
+    fi
+  else
+    echo "No se pudo actualizar el límite de conexiones."
   fi
 }
 
@@ -233,8 +299,9 @@ main_menu() {
 5) Ver conexiones TCP de SSH
 6) Cambiar contraseña
 7) Cambiar duración de usuario
-8) Bloquear usuario
-9) Desbloquear usuario
+8) Cambiar límite de conexiones
+9) Bloquear usuario
+10) Desbloquear usuario
 0) Salir
 ========================================
 MENU
@@ -247,8 +314,9 @@ MENU
       5) show_ssh_connections; pause_menu ;;
       6) change_password; pause_menu ;;
       7) change_expiration; pause_menu ;;
-      8) lock_user; pause_menu ;;
-      9) unlock_user; pause_menu ;;
+      8) change_connections; pause_menu ;;
+      9) lock_user; pause_menu ;;
+      10) unlock_user; pause_menu ;;
       0) echo "Hasta luego."; break ;;
       *) echo "Opción inválida."; pause_menu ;;
     esac
