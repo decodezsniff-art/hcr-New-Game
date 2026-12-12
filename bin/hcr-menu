@@ -406,6 +406,23 @@ stop_server() {
   pause_menu
 }
 
+toggle_server() {
+  local unit_file service active=0
+  for unit_file in /etc/systemd/system/hcr-server*.service; do
+    [[ -e "$unit_file" ]] || continue
+    service=$(basename "$unit_file")
+    if systemctl is-active --quiet "$service"; then
+      active=1
+      break
+    fi
+  done
+  if [[ "$active" -eq 1 ]]; then
+    stop_server
+  else
+    start_server
+  fi
+}
+
 restart_server() {
   header
   local changed=0 unit_file service
@@ -562,13 +579,12 @@ while true; do
   printf '%b\n' "${BRAN} 2) Configurar --max-download-frame${RESET}"
   printf '%b\n' "${BRAN} 3) Configurar --download-poll-timeout${RESET}"
   printf '%b\n' "${BRAN} 4) Ver estado de HCR Server${RESET}"
-  printf '%b\n' "${BRAN} 5) Iniciar HCR Server${RESET}"
-  printf '%b\n' "${BRAN} 6) Detener HCR Server${RESET}"
-  printf '%b\n' "${BRAN} 7) Reiniciar HCR Server${RESET}"
-  printf '%b\n' "${BRAN} 8) Ver registros${RESET}"
-  printf '%b\n' "${BRAN} 9) Desinstalar completamente HCR${RESET}"
-  printf '%b\n' "${BRAN} 10) Activar High Performance (BBR + FQ)${RESET}"
-  printf '%b\n' "${BRAN} 11) Desactivar High Performance${RESET}"
+  printf '%b\n' "${BRAN} 5) Iniciar / detener HCR Server${RESET}"
+  printf '%b\n' "${BRAN} 6) Reiniciar HCR Server${RESET}"
+  printf '%b\n' "${BRAN} 7) Ver registros${RESET}"
+  printf '%b\n' "${BRAN} 8) Desinstalar completamente HCR${RESET}"
+  printf '%b\n' "${BRAN} 9) Activar High Performance (BBR + FQ)${RESET}"
+  printf '%b\n' "${BRAN} 10) Desactivar High Performance${RESET}"
   printf '%b\n' "${BRAN} 0) Salir${RESET}"
   bar
   printf '%b' "${AMARILLO}Ingresa una opción: ${RESET}"
@@ -578,13 +594,12 @@ while true; do
     2) configure_frame ;;
     3) configure_timeout ;;
     4) status_menu ;;
-    5) start_server ;;
-    6) stop_server ;;
-    7) restart_server ;;
-    8) logs_menu ;;
-    9) uninstall_server ;;
-    10) enable_performance ;;
-    11) disable_performance ;;
+    5) toggle_server ;;
+    6) restart_server ;;
+    7) logs_menu ;;
+    8) uninstall_server ;;
+    9) enable_performance ;;
+    10) disable_performance ;;
     0) clear; exit 0 ;;
     *) printf '%b\n' "${ROJO}Opción inválida.${RESET}"; sleep 1 ;;
   esac
