@@ -4,11 +4,7 @@ set -u
 SERVICE="hcr-server.service"
 INSTALL_SCRIPT="${HCR_INSTALL_SCRIPT:-}"
 DEFAULTS_FILE=/etc/hcr-server-defaults.conf
-SSH_MENU="${HCR_SSH_MENU:-/usr/local/bin/hcr-ssh-menu}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-if [[ ! -x "$SSH_MENU" && -x "$SCRIPT_DIR/hcr-ssh-menu" ]]; then
-  SSH_MENU="$SCRIPT_DIR/hcr-ssh-menu"
-fi
 
 if [[ "${EUID}" -ne 0 ]]; then
   echo "Ejecuta el menú como root: sudo hcr-menu"
@@ -428,17 +424,6 @@ logs_menu() {
   pause_menu
 }
 
-ssh_menu() {
-  if [[ ! -x "$SSH_MENU" ]]; then
-    header
-    printf '%b\n' "${ROJO}No se encontró el submenú SSH en $SSH_MENU.${RESET}"
-    printf '%b\n' "${CIAN}Reinstala HCR o define HCR_SSH_MENU con la ruta correcta.${RESET}"
-    pause_menu
-    return
-  fi
-  "$SSH_MENU"
-}
-
 remove_port() {
   header
   printf '%b\n' "${AMARILLO}ELIMINAR UN PUERTO HCR${RESET}"
@@ -563,7 +548,6 @@ while true; do
   printf '%b\n' "${BRAN} 11) Desinstalar completamente HCR${RESET}"
   printf '%b\n' "${BRAN} 12) Activar High Performance (BBR + FQ)${RESET}"
   printf '%b\n' "${BRAN} 13) Desactivar High Performance${RESET}"
-  printf '%b\n' "${BRAN} 14) Administrar usuarios y sesiones SSH${RESET}"
   printf '%b\n' "${BRAN} 0) Salir${RESET}"
   bar
   printf '%b' "${AMARILLO}Ingresa una opción: ${RESET}"
@@ -582,7 +566,6 @@ while true; do
     11) uninstall_server ;;
     12) enable_performance ;;
     13) disable_performance ;;
-    14) ssh_menu ;;
     0) clear; exit 0 ;;
     *) printf '%b\n' "${ROJO}Opción inválida.${RESET}"; sleep 1 ;;
   esac

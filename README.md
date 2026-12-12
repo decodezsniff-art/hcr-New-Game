@@ -64,7 +64,7 @@ El instalador instala `bin/hcr-menu` en `/usr/local/bin/hcr-menu` y `bin/hcr-ssh
 sudo hcr-menu
 ```
 
-En el menú HCR, selecciona la opción `14) Administrar usuarios y sesiones SSH`. También puedes ejecutarlo directamente:
+El gestor de usuarios y sesiones SSH ya no forma parte del menú principal HCR. Puedes ejecutarlo directamente:
 
 ```bash
 sudo hcr-ssh-menu
