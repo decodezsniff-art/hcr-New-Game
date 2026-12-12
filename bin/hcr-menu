@@ -279,7 +279,7 @@ configure_port() {
     printf '%b\n' "${ROJO}Puerto inválido.${RESET}"; pause_menu; return;
   }
   transport=$(service_transport || true); transport=${transport:-plain}
-  target=$(service_target || echo 127.0.0.1:22)
+  target=$(service_target || true); target=${target:-127.0.0.1:22}
   local -a args=(--port "$port" --transport "$transport" --target "$target")
   if [[ "$transport" != plain ]]; then
     cert=$(service_tls_cert || true); cert=${cert:-fullchain.pem}
