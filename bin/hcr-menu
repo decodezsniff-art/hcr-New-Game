@@ -262,9 +262,9 @@ status_menu() {
   pause_menu
 }
 
-configure_server() {
+configure_port() {
   header
-  printf '%b\n' "${AMARILLO}CONFIGURAR HCR SERVER${RESET}"
+  printf '%b\n' "${AMARILLO}CONFIGURAR PUERTO HCR${RESET}"
   bar
   if [[ -z "$INSTALL_SCRIPT" || ! -f "$INSTALL_SCRIPT" ]]; then
     printf '%b\n' "${ROJO}No se encontró el instalador. Define HCR_INSTALL_SCRIPT o instala /root/install.sh.${RESET}"
@@ -278,27 +278,51 @@ configure_server() {
   [[ "$port" =~ ^[0-9]+$ && "$port" -ge 1 && "$port" -le 65535 ]] || {
     printf '%b\n' "${ROJO}Puerto inválido.${RESET}"; pause_menu; return;
   }
-  printf '%b' "${BRAN}Transporte (plain/tls/auto) [$(service_transport || echo plain)]: ${RESET}"
-  read -r transport
-  transport=${transport:-$(service_transport || echo plain)}
-  [[ "$transport" == plain || "$transport" == tls || "$transport" == auto ]] || {
-    printf '%b\n' "${ROJO}Transporte inválido.${RESET}"; pause_menu; return;
-  }
+  transport=$(service_transport || true); transport=${transport:-plain}
   target=$(service_target || echo 127.0.0.1:22)
   local -a args=(--port "$port" --transport "$transport" --target "$target")
   if [[ "$transport" != plain ]]; then
-    printf '%b' "${BRAN}Certificado TLS [fullchain.pem]: ${RESET}"
-    read -r cert
-    cert=${cert:-fullchain.pem}
-    printf '%b' "${BRAN}Clave TLS [privkey.pem]: ${RESET}"
-    read -r key
-    key=${key:-privkey.pem}
+    cert=$(service_tls_cert || true); cert=${cert:-fullchain.pem}
+    key=$(service_tls_key || true); key=${key:-privkey.pem}
     args+=(--tls-cert "$cert" --tls-key "$key")
   fi
   if bash "$INSTALL_SCRIPT" "${args[@]}"; then
-    printf '%b\n' "${VERDE}Configuración aplicada correctamente.${RESET}"
+    printf '%b\n' "${VERDE}Puerto HCR actualizado a ${port}.${RESET}"
   else
-    printf '%b\n' "${ROJO}No se pudo aplicar la configuración.${RESET}"
+    printf '%b\n' "${ROJO}No se pudo actualizar el puerto HCR.${RESET}"
+  fi
+  pause_menu
+}
+
+change_transport() {
+  header
+  printf '%b\n' "${AMARILLO}CAMBIAR TRANSPORTE HCR${RESET}"
+  bar
+  if [[ -z "$INSTALL_SCRIPT" || ! -f "$INSTALL_SCRIPT" ]]; then
+    printf '%b\n' "${ROJO}No se encontró el instalador. Define HCR_INSTALL_SCRIPT o instala /root/install.sh.${RESET}"
+    pause_menu
+    return
+  fi
+  local port transport target cert key transport_input
+  port=$(service_port || true); port=${port:-8080}
+  transport=$(service_transport || true); transport=${transport:-plain}
+  target=$(service_target || true); target=${target:-127.0.0.1:22}
+  printf '%b' "${BRAN}Transporte (plain/tls/auto) [${transport}]: ${RESET}"
+  read -r transport_input
+  transport=${transport_input:-$transport}
+  [[ "$transport" == plain || "$transport" == tls || "$transport" == auto ]] || {
+    printf '%b\n' "${ROJO}Transporte inválido.${RESET}"; pause_menu; return;
+  }
+  local -a args=(--port "$port" --transport "$transport" --target "$target")
+  if [[ "$transport" != plain ]]; then
+    cert=$(service_tls_cert || true); cert=${cert:-fullchain.pem}
+    key=$(service_tls_key || true); key=${key:-privkey.pem}
+    args+=(--tls-cert "$cert" --tls-key "$key")
+  fi
+  if bash "$INSTALL_SCRIPT" "${args[@]}"; then
+    printf '%b\n' "${VERDE}Transporte actualizado a ${transport}.${RESET}"
+  else
+    printf '%b\n' "${ROJO}No se pudo actualizar el transporte.${RESET}"
   fi
   pause_menu
 }
@@ -313,18 +337,11 @@ change_target() {
     return
   fi
   local port transport target cert key value
-  port=$(service_port || true)
-  port=${port:-8080}
+  port=$(service_port || true); port=${port:-8080}
   transport=$(service_transport || true)
   transport=${transport:-plain}
   target=$(service_target || true)
   target=${target:-127.0.0.1:22}
-  printf '%b' "${BRAN}Puerto HCR [${port}]: ${RESET}"
-  read -r value
-  port=${value:-$port}
-  [[ "$port" =~ ^[0-9]+$ && "$port" -ge 1 && "$port" -le 65535 ]] || {
-    printf '%b\n' "${ROJO}Puerto inválido.${RESET}"; pause_menu; return;
-  }
   printf '%b' "${BRAN}Nuevo destino SSH [${target}]: ${RESET}"
   read -r value
   target=${value:-$target}
@@ -509,19 +526,21 @@ ports_menu() {
     header
     printf '%b\n' "${AMARILLO}ADMINISTRAR PUERTOS HCR${RESET}"
     bar
-    printf '%b\n' "${BRAN} 1) Configurar puerto y transporte${RESET}"
-    printf '%b\n' "${BRAN} 2) Cambiar destino SSH${RESET}"
-    printf '%b\n' "${BRAN} 3) Añadir otro puerto HCR${RESET}"
-    printf '%b\n' "${BRAN} 4) Eliminar un puerto HCR${RESET}"
+    printf '%b\n' "${BRAN} 1) Configurar puerto${RESET}"
+    printf '%b\n' "${BRAN} 2) Cambiar transporte${RESET}"
+    printf '%b\n' "${BRAN} 3) Cambiar destino SSH${RESET}"
+    printf '%b\n' "${BRAN} 4) Añadir otro puerto HCR${RESET}"
+    printf '%b\n' "${BRAN} 5) Eliminar un puerto HCR${RESET}"
     printf '%b\n' "${BRAN} 0) Volver al menú principal${RESET}"
     bar
     printf '%b' "${AMARILLO}Ingresa una opción: ${RESET}"
     read -r option
     case "$option" in
-      1) configure_server ;;
-      2) change_target ;;
-      3) add_port ;;
-      4) remove_port ;;
+      1) configure_port ;;
+      2) change_transport ;;
+      3) change_target ;;
+      4) add_port ;;
+      5) remove_port ;;
       0) return ;;
       *) printf '%b\n' "${ROJO}Opción inválida.${RESET}"; sleep 1 ;;
     esac
