@@ -47,16 +47,6 @@ ensure_assets() {
 		fetch_file "$REPO_URL/bin/hcr-menu" "$SCRIPT_DIR/bin/hcr-menu"
 		chmod 0755 "$SCRIPT_DIR/bin/hcr-menu"
 	fi
-	if [ ! -f "$SCRIPT_DIR/bin/hcr-ssh-menu" ]; then
-		echo "Descargando hcr-ssh-menu..."
-		fetch_file "$REPO_URL/bin/hcr-ssh-menu" "$SCRIPT_DIR/bin/hcr-ssh-menu"
-		chmod 0755 "$SCRIPT_DIR/bin/hcr-ssh-menu"
-	fi
-	if [ ! -f "$SCRIPT_DIR/bin/userSSH.py" ]; then
-		echo "Descargando núcleo Python userSSH..."
-		fetch_file "$REPO_URL/bin/userSSH.py" "$SCRIPT_DIR/bin/userSSH.py"
-		chmod 0755 "$SCRIPT_DIR/bin/userSSH.py"
-	fi
 }
 
 fail() {
@@ -213,13 +203,6 @@ install_service() {
 install_menu() {
 	if [ -f "$SCRIPT_DIR/bin/hcr-menu" ]; then
 		install -m 0755 "$SCRIPT_DIR/bin/hcr-menu" /usr/local/bin/hcr-menu
-	fi
-	if [ -f "$SCRIPT_DIR/bin/hcr-ssh-menu" ]; then
-		install -m 0755 "$SCRIPT_DIR/bin/hcr-ssh-menu" /usr/local/bin/hcr-ssh-menu
-	fi
-	if [ -f "$SCRIPT_DIR/bin/userSSH.py" ]; then
-		install -d -m 0755 /usr/local/lib/hcr
-		install -m 0755 "$SCRIPT_DIR/bin/userSSH.py" /usr/local/lib/hcr/userSSH.py
 	fi
 }
 

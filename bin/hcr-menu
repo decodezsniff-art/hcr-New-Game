@@ -632,15 +632,12 @@ uninstall_server() {
         /root/hcr-server*.service \
         /root/hcr-*.service \
         /usr/local/bin/hcr-menu \
-        /usr/local/bin/hcr-ssh-menu \
         /usr/local/bin/hcr \
-        /usr/local/lib/hcr/userSSH.py \
         /usr/local/lib/hcr-server \
         /usr/local/lib/hcr-install.sh \
         /etc/systemd/system/hcr.service \
         "$DEFAULTS_FILE"
       rm -rf /etc/hcr-new-game
-      rmdir /usr/local/lib/hcr 2>/dev/null || true
       rm -f /etc/sysctl.d/99-hcr-performance.conf /etc/modules-load.d/hcr-bbr.conf
       sysctl -w net.ipv4.tcp_congestion_control=cubic >/dev/null 2>&1 || true
       sysctl -w net.core.default_qdisc=fq_codel >/dev/null 2>&1 || true

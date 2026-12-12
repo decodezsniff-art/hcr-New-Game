@@ -7,9 +7,6 @@ Componentes HCR extraídos de `decodezsniff-art/New-Game2`.
 - `bin/hcr`: script para activar o desactivar el servicio `hcr`.
 - `bin/hcr-server`: servidor relay HCR empaquetado como binario.
 - `sbin/HCRCustom`: submenú HCR personalizado en formato binario.
-- `bin/hcr-ssh-menu`: lanzador Bash del menú userSSH propio.
-- `bin/userSSH.py`: núcleo Python auditable para crear, eliminar y administrar usuarios, expiraciones, bloqueos, respaldos y sesiones SSH.
-- `bin/hcr-ssh-menu.legacy`: copia del menú Bash anterior, conservada solo como referencia.
 
 ## Advertencia
 
@@ -58,19 +55,11 @@ sudo bash install.sh --uninstall
 
 ## Menú interactivo
 
-El instalador instala `bin/hcr-menu` en `/usr/local/bin/hcr-menu` y `bin/hcr-ssh-menu` en `/usr/local/bin/hcr-ssh-menu` cuando esos archivos están presentes. El menú es compatible con `hcr-server.service` y permite configurar un puerto, añadir otros puertos individualmente como `hcr-server-8080.service`, ajustar `--max-download-frame` y `--download-poll-timeout` para todos los puertos, incluso antes de crear el primero, eliminar un puerto específico sin afectar los demás, activar o desactivar High Performance (BBR + FQ), alternar el inicio y detención de los servicios, reiniciar, consultar registros y desinstalar completamente HCR. Las funciones de puerto, transporte, destino SSH, añadir y eliminar puertos están separadas dentro del submenú `Administrar puertos HCR`; cada cambio conserva automáticamente los demás parámetros actuales. La opción `Iniciar / detener HCR Server` inicia todos los servicios si están detenidos y los detiene si alguno está activo. Las funciones BBR + FQ están agrupadas en `Administrar High Performance (BBR + FQ)`, con un submenú visual de colores intensos para activar o desactivar el rendimiento. La desinstalación completa elimina los archivos HCR y revierte la configuración persistente de BBR + FQ, sin modificar el firewall. Los valores aparecen arriba con el formato `max-download-frame: 16384` y `download-poll-timeout: 8s`; los nuevos puertos los heredan automáticamente.
+El instalador instala `bin/hcr-menu` en `/usr/local/bin/hcr-menu`. El menú es compatible con `hcr-server.service` y permite configurar un puerto, añadir otros puertos individualmente como `hcr-server-8080.service`, ajustar `--max-download-frame` y `--download-poll-timeout` para todos los puertos, incluso antes de crear el primero, eliminar un puerto específico sin afectar los demás, activar o desactivar High Performance (BBR + FQ), alternar el inicio y detención de los servicios, reiniciar, consultar registros y desinstalar completamente HCR. Las funciones de puerto, transporte, destino SSH, añadir y eliminar puertos están separadas dentro del submenú `Administrar puertos HCR`; cada cambio conserva automáticamente los demás parámetros actuales. La opción `Iniciar / detener HCR Server` inicia todos los servicios si están detenidos y los detiene si alguno está activo. Las funciones BBR + FQ están agrupadas en `Administrar High Performance (BBR + FQ)`, con un submenú visual de colores intensos para activar o desactivar el rendimiento. La desinstalación completa elimina los archivos HCR y revierte la configuración persistente de BBR + FQ, sin modificar el firewall. Los valores aparecen arriba con el formato `max-download-frame: 16384` y `download-poll-timeout: 8s`; los nuevos puertos los heredan automáticamente.
 
 ```bash
 sudo hcr-menu
 ```
-
-El gestor de usuarios y sesiones SSH ya no forma parte del menú principal HCR. Puedes ejecutarlo directamente:
-
-```bash
-sudo hcr-ssh-menu
-```
-
-El submenú nuevo combina Bash y Python. Crea usuarios locales con contraseña y shell `/usr/sbin/nologin`, administra expiración, lista cuentas registradas por userSSH, muestra información de cuenta y sesiones activas, cambia contraseñas, bloquea y desbloquea usuarios, elimina usuarios administrados y crea respaldos protegidos. El estado se guarda en `/etc/userSSH/users.json` y los respaldos en `/etc/userSSH/backups/`. No cambia `sshd_config`, no abre puertos, no instala servicios ocultos y no habilita acceso root. El menú anterior se conserva en `bin/hcr-ssh-menu.legacy` como referencia; no se instala ni se ejecuta.
 
 También puedes consultar el servicio directamente:
 
