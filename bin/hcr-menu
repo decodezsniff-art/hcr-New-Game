@@ -25,6 +25,8 @@ ROJO='\033[1;91m'
 VERDE='\033[1;92m'
 AMARILLO='\033[1;93m'
 CIAN='\033[1;96m'
+MAGENTA='\033[1;95m'
+AZUL='\033[1;94m'
 RESET='\033[0m'
 
 bar() { printf '%b\n' "${ROJO}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"; }
@@ -76,7 +78,7 @@ performance_status_main() {
 
 enable_performance() {
   header
-  printf '%b\n' "${AMARILLO}ACTIVAR HIGH PERFORMANCE (BBR + FQ)${RESET}"
+  printf '%b\n' "${MAGENTA}ACTIVAR HIGH PERFORMANCE (BBR + FQ)${RESET}"
   bar
   modprobe tcp_bbr 2>/dev/null || true
   printf '%s\n' tcp_bbr > /etc/modules-load.d/hcr-bbr.conf
@@ -95,7 +97,7 @@ EOF
 
 disable_performance() {
   header
-  printf '%b\n' "${AMARILLO}DESACTIVAR HIGH PERFORMANCE${RESET}"
+  printf '%b\n' "${ROJO}DESACTIVAR HIGH PERFORMANCE${RESET}"
   bar
   rm -f /etc/sysctl.d/99-hcr-performance.conf
   rm -f /etc/modules-load.d/hcr-bbr.conf
@@ -103,6 +105,29 @@ disable_performance() {
   sysctl -w net.core.default_qdisc=fq_codel >/dev/null 2>&1 || true
   printf '%b\n' "${CIAN}High Performance desactivado. Se restauró cubic + fq_codel cuando el kernel lo permitió.${RESET}"
   pause_menu
+}
+
+performance_menu() {
+  local option
+  while true; do
+    header
+    printf '%b\n' "${MAGENTA}╔════════════════════════════════════════════════════════════╗${RESET}"
+    printf '%b\n' "${MAGENTA}║          HIGH PERFORMANCE · BBR + FQ                       ║${RESET}"
+    printf '%b\n' "${MAGENTA}╚════════════════════════════════════════════════════════════╝${RESET}"
+    performance_status_main
+    printf '\n%b\n' "${AZUL} 1) ACTIVAR BBR + FQ${RESET}"
+    printf '%b\n' "${ROJO} 2) DESACTIVAR BBR + FQ${RESET}"
+    printf '%b\n' "${AMARILLO} 0) VOLVER AL MENÚ PRINCIPAL${RESET}"
+    bar
+    printf '%b' "${CIAN}Ingresa una opción: ${RESET}"
+    read -r option
+    case "$option" in
+      1) enable_performance ;;
+      2) disable_performance ;;
+      0) return ;;
+      *) printf '%b\n' "${ROJO}Opción inválida.${RESET}"; sleep 1 ;;
+    esac
+  done
 }
 
 service_port() {
@@ -583,8 +608,7 @@ while true; do
   printf '%b\n' "${BRAN} 6) Reiniciar HCR Server${RESET}"
   printf '%b\n' "${BRAN} 7) Ver registros${RESET}"
   printf '%b\n' "${BRAN} 8) Desinstalar completamente HCR${RESET}"
-  printf '%b\n' "${BRAN} 9) Activar High Performance (BBR + FQ)${RESET}"
-  printf '%b\n' "${BRAN} 10) Desactivar High Performance${RESET}"
+  printf '%b\n' "${MAGENTA} 9) Administrar High Performance (BBR + FQ)${RESET}"
   printf '%b\n' "${BRAN} 0) Salir${RESET}"
   bar
   printf '%b' "${AMARILLO}Ingresa una opción: ${RESET}"
@@ -598,8 +622,7 @@ while true; do
     6) restart_server ;;
     7) logs_menu ;;
     8) uninstall_server ;;
-    9) enable_performance ;;
-    10) disable_performance ;;
+    9) performance_menu ;;
     0) clear; exit 0 ;;
     *) printf '%b\n' "${ROJO}Opción inválida.${RESET}"; sleep 1 ;;
   esac
