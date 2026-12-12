@@ -632,10 +632,8 @@ uninstall_server() {
         /root/hcr-server*.service \
         /root/hcr-*.service \
         /usr/local/bin/hcr-menu \
-        /usr/local/bin/hcr \
         /usr/local/lib/hcr-server \
         /usr/local/lib/hcr-install.sh \
-        /etc/systemd/system/hcr.service \
         "$DEFAULTS_FILE"
       rm -rf /etc/hcr-new-game
       rm -f /etc/sysctl.d/99-hcr-performance.conf /etc/modules-load.d/hcr-bbr.conf
