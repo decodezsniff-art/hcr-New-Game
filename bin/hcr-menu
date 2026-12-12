@@ -424,6 +424,29 @@ logs_menu() {
   pause_menu
 }
 
+ports_menu() {
+  local option
+  while true; do
+    header
+    printf '%b\n' "${AMARILLO}ADMINISTRAR PUERTOS HCR${RESET}"
+    bar
+    printf '%b\n' "${BRAN} 1) Configurar puerto, transporte y destino SSH${RESET}"
+    printf '%b\n' "${BRAN} 2) Añadir otro puerto HCR${RESET}"
+    printf '%b\n' "${BRAN} 3) Eliminar un puerto HCR${RESET}"
+    printf '%b\n' "${BRAN} 0) Volver al menú principal${RESET}"
+    bar
+    printf '%b' "${AMARILLO}Ingresa una opción: ${RESET}"
+    read -r option
+    case "$option" in
+      1) configure_server ;;
+      2) add_port ;;
+      3) remove_port ;;
+      0) return ;;
+      *) printf '%b\n' "${ROJO}Opción inválida.${RESET}"; sleep 1 ;;
+    esac
+  done
+}
+
 remove_port() {
   header
   printf '%b\n' "${AMARILLO}ELIMINAR UN PUERTO HCR${RESET}"
@@ -535,37 +558,33 @@ while true; do
   performance_status_main
   printf '%b\n' "${BRAN}max-download-frame: $(service_frame)${RESET}"
   printf '%b\n' "${BRAN}download-poll-timeout: $(service_timeout)${RESET}"
-  printf '\n%b\n' "${BRAN} 1) Configurar puerto, transporte y destino SSH${RESET}"
-  printf '%b\n' "${BRAN} 2) Añadir otro puerto HCR${RESET}"
-  printf '%b\n' "${BRAN} 3) Configurar --max-download-frame${RESET}"
-  printf '%b\n' "${BRAN} 4) Configurar --download-poll-timeout${RESET}"
-  printf '%b\n' "${BRAN} 5) Ver estado de HCR Server${RESET}"
-  printf '%b\n' "${BRAN} 6) Iniciar HCR Server${RESET}"
-  printf '%b\n' "${BRAN} 7) Detener HCR Server${RESET}"
-  printf '%b\n' "${BRAN} 8) Reiniciar HCR Server${RESET}"
-  printf '%b\n' "${BRAN} 9) Ver registros${RESET}"
-  printf '%b\n' "${BRAN} 10) Eliminar un puerto HCR${RESET}"
-  printf '%b\n' "${BRAN} 11) Desinstalar completamente HCR${RESET}"
-  printf '%b\n' "${BRAN} 12) Activar High Performance (BBR + FQ)${RESET}"
-  printf '%b\n' "${BRAN} 13) Desactivar High Performance${RESET}"
+  printf '\n%b\n' "${BRAN} 1) Administrar puertos HCR${RESET}"
+  printf '%b\n' "${BRAN} 2) Configurar --max-download-frame${RESET}"
+  printf '%b\n' "${BRAN} 3) Configurar --download-poll-timeout${RESET}"
+  printf '%b\n' "${BRAN} 4) Ver estado de HCR Server${RESET}"
+  printf '%b\n' "${BRAN} 5) Iniciar HCR Server${RESET}"
+  printf '%b\n' "${BRAN} 6) Detener HCR Server${RESET}"
+  printf '%b\n' "${BRAN} 7) Reiniciar HCR Server${RESET}"
+  printf '%b\n' "${BRAN} 8) Ver registros${RESET}"
+  printf '%b\n' "${BRAN} 9) Desinstalar completamente HCR${RESET}"
+  printf '%b\n' "${BRAN} 10) Activar High Performance (BBR + FQ)${RESET}"
+  printf '%b\n' "${BRAN} 11) Desactivar High Performance${RESET}"
   printf '%b\n' "${BRAN} 0) Salir${RESET}"
   bar
   printf '%b' "${AMARILLO}Ingresa una opción: ${RESET}"
   read -r option
   case "$option" in
-    1) configure_server ;;
-    2) add_port ;;
-    3) configure_frame ;;
-    4) configure_timeout ;;
-    5) status_menu ;;
-    6) start_server ;;
-    7) stop_server ;;
-    8) restart_server ;;
-    9) logs_menu ;;
-    10) remove_port ;;
-    11) uninstall_server ;;
-    12) enable_performance ;;
-    13) disable_performance ;;
+    1) ports_menu ;;
+    2) configure_frame ;;
+    3) configure_timeout ;;
+    4) status_menu ;;
+    5) start_server ;;
+    6) stop_server ;;
+    7) restart_server ;;
+    8) logs_menu ;;
+    9) uninstall_server ;;
+    10) enable_performance ;;
+    11) disable_performance ;;
     0) clear; exit 0 ;;
     *) printf '%b\n' "${ROJO}Opción inválida.${RESET}"; sleep 1 ;;
   esac
