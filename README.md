@@ -7,7 +7,9 @@ Componentes HCR extraídos de `decodezsniff-art/New-Game2`.
 - `bin/hcr`: script para activar o desactivar el servicio `hcr`.
 - `bin/hcr-server`: servidor relay HCR empaquetado como binario.
 - `sbin/HCRCustom`: submenú HCR personalizado en formato binario.
-- `bin/hcr-ssh-menu`: menú Bash para crear, eliminar y administrar usuarios, expiraciones, conexiones y sesiones SSH.
+- `bin/hcr-ssh-menu`: lanzador Bash del menú userSSH propio.
+- `bin/userSSH.py`: núcleo Python auditable para crear, eliminar y administrar usuarios, expiraciones, bloqueos, respaldos y sesiones SSH.
+- `bin/hcr-ssh-menu.legacy`: copia del menú Bash anterior, conservada solo como referencia.
 
 ## Advertencia
 
@@ -68,7 +70,7 @@ En el menú HCR, selecciona la opción `14) Administrar usuarios y sesiones SSH`
 sudo hcr-ssh-menu
 ```
 
-El submenú crea usuarios locales con contraseña, duración configurable y límite de conexiones simultáneas, elimina usuarios normales con confirmación, lista cuentas con estado, expiración y conexiones, cambia contraseñas, cambia la duración, cambia el límite de conexiones, bloquea y desbloquea usuarios, y muestra las sesiones y conexiones SSH activas. Al crear o renovar una cuenta, la duración predeterminada es de 30 días; usa `0` para dejarla sin vencimiento. El límite predeterminado es de 1 conexión; usa `0` para dejarlo sin límite. El límite se guarda en `/etc/security/limits.d/` y requiere que PAM tenga activo `pam_limits`. No cambia `sshd_config`, no abre puertos y no habilita acceso root.
+El submenú nuevo combina Bash y Python. Crea usuarios locales con contraseña y shell `/usr/sbin/nologin`, administra expiración, lista cuentas registradas por userSSH, muestra información de cuenta y sesiones activas, cambia contraseñas, bloquea y desbloquea usuarios, elimina usuarios administrados y crea respaldos protegidos. El estado se guarda en `/etc/userSSH/users.json` y los respaldos en `/etc/userSSH/backups/`. No cambia `sshd_config`, no abre puertos, no instala servicios ocultos y no habilita acceso root. El menú anterior se conserva en `bin/hcr-ssh-menu.legacy` como referencia; no se instala ni se ejecuta.
 
 También puedes consultar el servicio directamente:
 
