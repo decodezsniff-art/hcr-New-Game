@@ -284,14 +284,7 @@ configure_server() {
   [[ "$transport" == plain || "$transport" == tls || "$transport" == auto ]] || {
     printf '%b\n' "${ROJO}Transporte inválido.${RESET}"; pause_menu; return;
   }
-  printf '%b' "${BRAN}Destino SSH [$(service_target || echo 127.0.0.1:22)]: ${RESET}"
-  read -r target
-  target=${target:-$(service_target || echo 127.0.0.1:22)}
-  [[ "$target" =~ ^[^[:space:]:]+:[0-9]+$ ]] || {
-    printf '%b\n' "${ROJO}Destino inválido. Usa HOST:PUERTO, por ejemplo 127.0.0.1:22.${RESET}"
-    pause_menu
-    return
-  }
+  target=$(service_target || echo 127.0.0.1:22)
   local -a args=(--port "$port" --transport "$transport" --target "$target")
   if [[ "$transport" != plain ]]; then
     printf '%b' "${BRAN}Certificado TLS [fullchain.pem]: ${RESET}"
@@ -306,6 +299,50 @@ configure_server() {
     printf '%b\n' "${VERDE}Configuración aplicada correctamente.${RESET}"
   else
     printf '%b\n' "${ROJO}No se pudo aplicar la configuración.${RESET}"
+  fi
+  pause_menu
+}
+
+change_target() {
+  header
+  printf '%b\n' "${AMARILLO}CAMBIAR DESTINO SSH${RESET}"
+  bar
+  if [[ -z "$INSTALL_SCRIPT" || ! -f "$INSTALL_SCRIPT" ]]; then
+    printf '%b\n' "${ROJO}No se encontró el instalador. Define HCR_INSTALL_SCRIPT o instala /root/install.sh.${RESET}"
+    pause_menu
+    return
+  fi
+  local port transport target cert key value
+  port=$(service_port || true)
+  port=${port:-8080}
+  transport=$(service_transport || true)
+  transport=${transport:-plain}
+  target=$(service_target || true)
+  target=${target:-127.0.0.1:22}
+  printf '%b' "${BRAN}Puerto HCR [${port}]: ${RESET}"
+  read -r value
+  port=${value:-$port}
+  [[ "$port" =~ ^[0-9]+$ && "$port" -ge 1 && "$port" -le 65535 ]] || {
+    printf '%b\n' "${ROJO}Puerto inválido.${RESET}"; pause_menu; return;
+  }
+  printf '%b' "${BRAN}Nuevo destino SSH [${target}]: ${RESET}"
+  read -r value
+  target=${value:-$target}
+  [[ "$target" =~ ^[^[:space:]:]+:[0-9]+$ ]] || {
+    printf '%b\n' "${ROJO}Destino inválido. Usa HOST:PUERTO, por ejemplo 127.0.0.1:22.${RESET}"
+    pause_menu
+    return
+  }
+  local -a args=(--port "$port" --transport "$transport" --target "$target")
+  if [[ "$transport" != plain ]]; then
+    cert=$(service_tls_cert || true); cert=${cert:-fullchain.pem}
+    key=$(service_tls_key || true); key=${key:-privkey.pem}
+    args+=(--tls-cert "$cert" --tls-key "$key")
+  fi
+  if bash "$INSTALL_SCRIPT" "${args[@]}"; then
+    printf '%b\n' "${VERDE}Destino SSH actualizado a ${target}.${RESET}"
+  else
+    printf '%b\n' "${ROJO}No se pudo actualizar el destino SSH.${RESET}"
   fi
   pause_menu
 }
@@ -472,17 +509,19 @@ ports_menu() {
     header
     printf '%b\n' "${AMARILLO}ADMINISTRAR PUERTOS HCR${RESET}"
     bar
-    printf '%b\n' "${BRAN} 1) Configurar puerto, transporte y destino SSH${RESET}"
-    printf '%b\n' "${BRAN} 2) Añadir otro puerto HCR${RESET}"
-    printf '%b\n' "${BRAN} 3) Eliminar un puerto HCR${RESET}"
+    printf '%b\n' "${BRAN} 1) Configurar puerto y transporte${RESET}"
+    printf '%b\n' "${BRAN} 2) Cambiar destino SSH${RESET}"
+    printf '%b\n' "${BRAN} 3) Añadir otro puerto HCR${RESET}"
+    printf '%b\n' "${BRAN} 4) Eliminar un puerto HCR${RESET}"
     printf '%b\n' "${BRAN} 0) Volver al menú principal${RESET}"
     bar
     printf '%b' "${AMARILLO}Ingresa una opción: ${RESET}"
     read -r option
     case "$option" in
       1) configure_server ;;
-      2) add_port ;;
-      3) remove_port ;;
+      2) change_target ;;
+      3) add_port ;;
+      4) remove_port ;;
       0) return ;;
       *) printf '%b\n' "${ROJO}Opción inválida.${RESET}"; sleep 1 ;;
     esac
